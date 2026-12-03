@@ -14,11 +14,53 @@ remain stable while you scroll and are reused once an incident ends. When
 incidents overlap, the graph keeps its width bounded; overflow rows still
 show their event, alert, and state. The timeline works in plain-text terminals.
 
+Select any event to emphasize its incident's entire path: the connector
+becomes heavier, its event markers stand out, and matching rows are bold.
+The cursor row is highlighted separately. Press `[` for the first visible
+event (including pending when shown) or `]` for recovery or an uncertain
+end. An incident still open at the end of the range has no end row to jump to.
+`+` marks an event in the shared overflow lane; it does not mark a
+relationship to a neighboring row.
+
 Incidents shows the start, end, duration, and state for each lifecycle. A
 repeated firing creates another incident even when all labels match. Open an
 incident with `Enter` to see the full identifying labels and occurrence
 counts for that alert within the loaded range. With `ui.mouse: true`, you
 can also click to select, double-click for details, and scroll with the wheel.
+Only the State and Severity cells are tinted. Red `FIRING AT RANGE END`
+means the alert was firing at the last observation in the selected window;
+green `OK` indicates an inferred recovery.
+
+## Customize the columns
+
+Set `alert_history` on a YAML connection to choose which columns appear and
+in what order. For example, show `servicename` in place of `instance`:
+
+```yaml
+connections:
+  vm:
+    url: http://vmselect:8481/select/0/prometheus
+    alert_history:
+      timeline_columns:
+        - {source: alertname, weight: 2}
+        - {source: labels.servicename, title: Service}
+      incident_columns:
+        - {source: start}
+        - {source: state}
+        - {source: alertname, weight: 2}
+        - {source: labels.servicename, title: Service}
+        - {source: severity}
+        - {source: duration}
+        - {source: end}
+```
+
+Both lists use the same `source`, `title`, `width` or `weight`, and `extract`
+options as [named Alerts views](configuration.md#named-alerts-views).
+Use `labels.<name>` for any historical label. Built-in sources for both lists
+are `alertname`, `instance`, and `severity`; `start`, `end`, `state`,
+`duration`, and `occurrences` are also available in Incidents. History always
+shows Graph, Time, and State before your columns. Omit either list to keep its
+default layout. Filtering still searches the full historical label set.
 
 ## Range, pending, and search
 

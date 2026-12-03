@@ -58,6 +58,8 @@ For TOML, use `[alerts.history]` and quote the duration (for example,
 History reads `ALERTS` from the connection's Prometheus or VictoriaMetrics
 `url`. The `alertmanager_url` is used by Current Alerts. See
 [Alert History](alert-history.md) for backend requirements and interpretation.
+Set `alert_history.timeline_columns` or `alert_history.incident_columns`
+under a YAML connection to [customize its historical tables](alert-history.md#customize-the-columns).
 
 ## Pane auto-refresh
 

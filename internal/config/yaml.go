@@ -62,6 +62,7 @@ func (c *yamlConnections) UnmarshalYAML(node *yaml.Node) error {
 			LegacyTargets      yaml.Node `yaml:"targets"`
 			VMAlert            yaml.Node `yaml:"vmalert"`
 			Alerts             yaml.Node `yaml:"alerts"`
+			AlertHistory       yaml.Node `yaml:"alert_history"`
 			TargetsView        yaml.Node `yaml:"targets_view"`
 		}
 		for j := 0; j < len(value.Content); j += 2 {
@@ -71,7 +72,7 @@ func (c *yamlConnections) UnmarshalYAML(node *yaml.Node) error {
 				if value.Content[j+1].ShortTag() != "!!str" {
 					return fmt.Errorf("connection %q: line %d: %s must be a string", key.Value, field.Line, field.Value)
 				}
-			case "insecure_skip_verify", "vmagent", "targets", "vmalert", "alerts", "targets_view":
+			case "insecure_skip_verify", "vmagent", "targets", "vmalert", "alerts", "targets_view", "alert_history":
 			default:
 				return fmt.Errorf("connection %q: line %d: unknown field %q", key.Value, field.Line, field.Value)
 			}
@@ -107,9 +108,14 @@ func (c *yamlConnections) UnmarshalYAML(node *yaml.Node) error {
 		if err != nil {
 			return fmt.Errorf("connection %q: %w", key.Value, err)
 		}
+		history, err := yamlAlertHistoryColumns(fields.AlertHistory)
+		if err != nil {
+			return fmt.Errorf("connection %q: %w", key.Value, err)
+		}
 		*c = append(*c, rawConnection{
 			Name: key.Value, URL: fields.URL, AlertmanagerURL: fields.AlertmanagerURL, InsecureSkipVerify: override, Targets: targets,
 			Alerts: alerts, AlertDefaultView: defaultView, TargetsView: targetsView, VMAlert: rules,
+			AlertHistory: history,
 		})
 	}
 	return nil

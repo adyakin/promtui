@@ -276,6 +276,7 @@ func historyHelpLines() []string {
 		"  search: AND terms · field:value · labels.<name> · arbitrary labels · quoted values",
 		"s: cycle incident sorting (Start / End / Duration / Severity / Alert / Occurrences)",
 		"↑/↓ PgUp/PgDn Home/End: navigate; End jumps to newest events",
+		"[ / ]: jump to the selected incident's first / end event",
 		"Enter or double-click: historical details; Esc: close",
 		"p: scoped troubleshooting graph · P: original expression · r: current rule (list + details)",
 		"y: copy labels · ?: help · q: quit",
