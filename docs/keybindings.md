@@ -68,6 +68,7 @@ overlay with `Esc` before switching if the shortcut isn't available.
 
 | Mode | Keys | Action |
 | --- | --- | --- |
+| Current, History, Incidents | `H` | Cycle between the three Alerts views. |
 | List | `↑` / `↓` / `PgUp` / `PgDn` / `Home` / `End` | Navigate alerts, or scroll a pane error. |
 | List | `/`; `s`; `r`; `Enter`; `?` | Search; cycle sorting; refresh; open Alert Details; open Help. |
 | List | `m`; `x`; `Ctrl+S`; `Ctrl+O`; `D` | Edit label matchers; clear matchers only; save matchers as a filter; browse filters and views; restore the connection's default view. |
@@ -80,6 +81,21 @@ overlay with `Esc` before switching if the shortcut isn't available.
 | Related Alerts | `↑` / `↓` / `PgUp` / `PgDn`; `Enter`; `Esc` | Select; follow a related alert; return to details. |
 | Details, Help, Status | `↑` / `↓` / `PgUp` / `PgDn`; `Esc` | Scroll; close or go back through followed alerts. |
 | Details, Related Alerts, Help, Status | `?` | Toggle Help. |
+
+### Alert History and Incidents
+
+| Mode | Keys | Action |
+| --- | --- | --- |
+| History, Incidents | `↑` / `↓` / `PgUp` / `PgDn` / `Home` / `End` | Navigate events or incidents; jump to the beginning or end of the list. |
+| History, Incidents | `/`; `t`; `Space`; `R`; `v` | Search historical labels; choose a time range; show or hide pending; refresh history; switch between History and Incidents. |
+| Incidents | `s` | Cycle incident sorting. |
+| History, Incidents | `Enter`; `?` | Open historical details; open help. |
+| History, Incidents, historical details | `p`; `P`; `r` | Graph the selected incident's metrics; load the original current rule expression; find the current rule. |
+| Historical details | `y`; `Esc` | Copy full historical labels; close details. |
+| History range or rule chooser | `↑` / `↓`; `Enter`; `Esc` | Select; apply the choice; dismiss. |
+| History, Incidents, while loading | `Ctrl+C` | Cancel a request. |
+
+See [Alert History](alert-history.md) for range and search behavior.
 
 ### Saved filters, views, and matcher editor
 

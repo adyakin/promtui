@@ -24,11 +24,13 @@ import (
 )
 
 type Options struct {
-	Graphics              bool
-	ProbeGraphics         bool
-	ProgramStatus         bool
-	Mouse                 bool
-	StartPane             string // tab name; empty starts in PromQL
+	Graphics      bool
+	ProbeGraphics bool
+	ProgramStatus bool
+	Mouse         bool
+	StartPane     string // tab name; empty starts in PromQL
+	// AlertHistory holds optional alert-history defaults (alerts.history).
+	AlertHistory          config.AlertHistory
 	Connection            config.Connection
 	Connections           []config.Connection
 	AlertViews            map[string]config.TableView
@@ -53,20 +55,22 @@ type copied struct{ err error }
 type Model struct {
 	shellState
 	promQLState
-	alerts          alertsState
-	alertNavigation alertNavigation
-	alertViews      alertViewSelection
-	silences        silencesState
-	targets         targetsState
-	routing         routingState
-	rules           rulesState
-	paneTimer       paneRefreshTimer
-	httpClients     map[bool]*http.Client
-	programStatus   terminalStatus
-	parameterDialog *parameterDialog
-	urlFeedback     uint64
-	showURLFeedback bool
-	mouse           mouseState
+	alerts            alertsState
+	alertNavigation   alertNavigation
+	historyNavigation historicalAlertNavigation
+	alertHistory      alertHistoryState
+	alertViews        alertViewSelection
+	silences          silencesState
+	targets           targetsState
+	routing           routingState
+	rules             rulesState
+	paneTimer         paneRefreshTimer
+	httpClients       map[bool]*http.Client
+	programStatus     terminalStatus
+	parameterDialog   *parameterDialog
+	urlFeedback       uint64
+	showURLFeedback   bool
+	mouse             mouseState
 }
 
 type promQLState struct {
@@ -102,6 +106,9 @@ func New(o Options, entries []history.Entry) *Model {
 	m := &Model{alerts: newAlertsState(o.Connection.Alerts), targets: newTargetsState(o.Connection), silences: newSilencesState(), routing: newRoutingState(), rules: newRulesState(o.Connection), promQLState: promQLState{
 		opt: o, entries: entries, cursor: -1, editor: editor.Buffer{Model: e}, resultFilter: newResultFilter(), status: "Ready", summary: "No query executed",
 	}}
+	m.alertHistory = newAlertHistoryState(o)
+	m.alertHistory.input.SetWidth(max(1, 80-13))
+	m.alertHistory.connKey = historyConnKey(o.Connection)
 	m.restoreAlertView()
 	m.resize(80, 24)
 	return m
@@ -113,6 +120,7 @@ func (m *Model) resize(w, h int) {
 	m.editor.SetWidth(max(8, w-2))
 	m.editor.SetHeight(max(1, min(6, h/4, h-9)))
 	m.alerts.input.SetWidth(max(1, w-13))
+	m.alertHistory.input.SetWidth(max(1, w-13))
 	m.targets.input.SetWidth(max(1, w-13))
 	m.resultFilter.input.SetWidth(max(1, w-13))
 	m.sizeSavedInput()
@@ -256,6 +264,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if (m.alertNavigation.cancel != nil || m.alertNavigation.picker != nil) && !m.alertNavigationVisible() {
 		m.cancelAlertNavigation()
 	}
+	if n := &m.historyNavigation; (n.cancel != nil || n.picker != nil) &&
+		(m.activeTab != alertsTab || m.pickingConnection || m.quitting) {
+		m.cancelHistoricalAlertNavigation()
+	}
 	draw := m.syncGraph(msg)
 	raw := m.flushProgramStatus(msg)
 	if m.quitting && !m.saving && !m.programStatus.sending && !m.chart.sending && m.chart.displayed.cols == 0 {
@@ -288,6 +300,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.onAlertNavigation(v)
 	case alertSourcesResolved:
 		return m, m.onAlertSourcesResolved(v)
+	case historicalRulesResolved:
+		return m, m.onHistoricalRulesResolved(v)
+	case historicalScopedQuery:
+		return m, m.onHistoricalScopedQuery(v)
 	case paneRefreshTick:
 		return m, m.onPaneRefreshTick(v, time.Now())
 	case routingLoaded:
@@ -330,6 +346,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case alertsCompleted:
 		m.mouse.last = mouseClick{}
 		return m, m.onAlertsCompleted(v, time.Now())
+	case alertHistoryLoaded:
+		m.mouse.last = mouseClick{}
+		return m, m.onAlertHistoryLoaded(v)
 	case templateClipboard:
 		if m.quitting || m.parameterDialog != nil {
 			return m, nil
@@ -454,6 +473,17 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.pickingConnection {
 			return m, nil
 		}
+		if h := &m.alertHistory; m.activeTab == alertsTab && h.rangeOpen && h.customMode {
+			value := strings.TrimSpace(ui.Plain(v.Content))
+			if len(value) <= 64 && value != "" {
+				if h.customFocus == 0 {
+					h.customStart = value
+				} else {
+					h.customEnd = value
+				}
+			}
+			return m, nil
+		}
 		if m.parameterDialog != nil {
 			return m, m.parameterDialog.edit(v)
 		}
@@ -468,6 +498,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			return m, m.alerts.edit(v)
+		}
+		if !m.quitting && m.activeTab == alertsTab && m.alertHistory.input.Focused() && !m.alertHistory.detailsOpen && !m.alertHistory.rangeOpen && !m.alertHistory.help {
+			return m, m.alertHistoryEdit(v)
 		}
 		if !m.quitting && m.activeTab == targetsTab && m.targets.input.Focused() {
 			return m, m.targets.edit(v)

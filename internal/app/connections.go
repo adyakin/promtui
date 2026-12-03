@@ -50,6 +50,10 @@ func (m *Model) connectionKey(key string) tea.Cmd {
 
 		m.alerts.stop()
 		m.cancelAlertNavigation()
+		// connection switch: cancel historical navigation + in-flight history,
+		// clear historical dataset (it belongs to the previous connection)
+		m.cancelHistoricalAlertNavigation()
+		m.alertHistory.stop()
 		requestID := m.alerts.requestID
 		structured := m.alerts.structured
 		m.alerts = newAlertsState(next.Alerts)
@@ -79,6 +83,12 @@ func (m *Model) connectionKey(key string) tea.Cmd {
 		m.rules.requestID = rulesID
 		m.sizeRulesInput()
 		m.opt.Connection = next
+		// reset history for the new connection, preserving the request serial
+		histSerial := m.alertHistory.requestID
+		m.alertHistory = newAlertHistoryState(m.opt)
+		m.alertHistory.requestID = histSerial
+		m.alertHistory.connKey = historyConnKey(next)
+		m.alertHistory.input.SetWidth(max(1, m.width-13))
 		m.restoreAlertView()
 		if m.activeTab == rulesTab {
 			return m.refreshRules()

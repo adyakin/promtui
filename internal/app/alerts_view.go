@@ -20,6 +20,9 @@ import (
 
 func (m *Model) alertsFooter() string {
 	a := &m.alerts
+	if m.alertHistory.mode != alertModeCurrent {
+		return m.alertHistoryFooter()
+	}
 	if m.alertNavigation.picker != nil {
 		return m.formatFooter([]string{"↑↓ Select", "Enter Confirm"}, "Esc Cancel", "   ")
 	}
@@ -64,7 +67,7 @@ func (m *Model) alertsFooter() string {
 			hints = append(hints, m.connectionHint())
 		}
 	default:
-		hints = append(hints, "m Matchers", "Ctrl+O Open")
+		hints = append(hints, "H History", "m Matchers", "Ctrl+O Open")
 		if len(m.opt.AlertViews) > 0 {
 			hints = append(hints, "D Default view")
 		}
@@ -137,6 +140,9 @@ func (m *Model) alertErrorRows() []string {
 }
 
 func (m *Model) alertsScreen(now time.Time) (string, *tea.Cursor) {
+	if m.alertHistory.mode != alertModeCurrent {
+		return m.alertHistoryScreen(now)
+	}
 	a := &m.alerts
 	width := m.width - 2
 	body := make([]string, m.height-5)
@@ -226,6 +232,9 @@ func (m *Model) alertsScreen(now time.Time) (string, *tea.Cursor) {
 }
 
 func (m *Model) alertsHeading() string {
+	if m.alertHistory.mode != alertModeCurrent {
+		return m.alertHistoryHeading()
+	}
 	view := ui.Plain(m.alertViewName())
 	a := &m.alerts
 	filter := ""

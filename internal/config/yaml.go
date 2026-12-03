@@ -19,7 +19,7 @@ func decodeYAML(path string, data []byte, s settings, views *alertViewRegistry) 
 	if err := decodeYAMLDocument(data, &raw); err != nil {
 		return s, false, nil, err
 	}
-	if err := views.loadMain(path, raw.Alerts); err != nil {
+	if err := views.loadMain(path, raw.Alerts, &raw.AlertHistory); err != nil {
 		return s, false, nil, err
 	}
 	global, err := yamlTLS(raw.InsecureSkipVerify)

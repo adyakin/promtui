@@ -362,6 +362,7 @@ func (m *Model) act(id, key string, scope keyScope) tea.Cmd {
 		m.stop()
 		m.paneTimer.stop()
 		m.alerts.stop()
+		m.alertHistory.stop()
 		m.silences.stop()
 		m.targets.stop(nil)
 		m.routing.stop()

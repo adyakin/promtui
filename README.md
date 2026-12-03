@@ -32,7 +32,7 @@ Try `up`: press **i**, type the query, and press **Ctrl+Enter** (or **Ctrl+G**).
 | Tab | What you can do |
 | --- | --- |
 | **0 PromQL** | Compose multiline queries with syntax highlighting, completion, local diagnostics, history, and saved templates. Run PromQL or backend-supported MetricsQL; local parser diagnostics don't block execution. Browse, sort, and filter result tables; graph time ranges, inspect samples, and hide or isolate series. Inspect or copy labels and query errors. |
-| **1 Alerts** | Search and sort Alertmanager alerts, including by label and annotation. Save and reuse label filters, switch named table views, and inspect silenced or inhibited alerts and their [inhibition relationships](docs/03-alerts.md#inhibition). Open the generating rule, load the original expression, graph the alert around activation, or start a silence from its labels. |
+| **1 Alerts** | Search and sort current Alertmanager alerts, inspect silences and [inhibition relationships](docs/03-alerts.md#inhibition), or review firing and recovery in [Alert History](docs/alert-history.md). Open the current rule or graph the underlying metrics around a selected incident. |
 | **2 Silences** | [Browse, preview, create, edit, and expire silences](docs/silences.md). Inspect matching alerts and schedule a start and end. Status changes locally as silences start or expire, even without polling. |
 | **3 Targets** | Browse active and dropped targets from Prometheus or multiple [vmagent sources](docs/configuration.md#scrape-target-sources). Filter by source, health, or search; customize columns; inspect scrape URLs, labels, timings, and errors. |
 | **4 Routing** | Explore the read-only [Alertmanager routing tree and receivers](docs/routing.md). Follow receiver references back to their routes and inspect or copy the selected receiver's YAML. |
@@ -46,7 +46,7 @@ See the [complete keybinding tables by pane and mode](docs/keybindings.md), incl
 
 ## Configuration
 
-Start with the [YAML example](examples/config.example.yaml) or the [TOML example](examples/config.example.toml). The default connection points to `http://localhost:9090`. To enable Alerts, Silences, and Routing, set the connection's `alertmanager_url` (for example `http://localhost:9093`). For VictoriaMetrics, use a Prometheus-compatible query URL and configure `vmagent` and `vmalert` separately if the query endpoint doesn't serve targets or rules. The [configuration reference](docs/configuration.md) covers URL prefixes, TLS, custom columns, and format support.
+Start with the [YAML example](examples/config.example.yaml) or the [TOML example](examples/config.example.toml). The default connection points to `http://localhost:9090`. To enable Current Alerts, Silences, and Routing, set the connection's `alertmanager_url` (for example `http://localhost:9093`). Alert History uses the query URL. For VictoriaMetrics, use a Prometheus-compatible query URL and configure `vmagent` and `vmalert` separately if the query endpoint doesn't serve targets or rules. The [configuration reference](docs/configuration.md) covers URL prefixes, TLS, custom columns, and format support.
 
 Data panes load on first entry but don't poll by default. Press **r** in the pane's main view to refresh. To opt in for just one pane, add this to YAML:
 
@@ -72,6 +72,8 @@ Use `-config` for an alternate main config, `-connection` to choose a starting c
 ### Graph an alert or save its expression
 
 In Alerts, select an alert and open details with **Enter**. Press **p** to run a historical graph ending now and reaching back to roughly an hour before activation, up to seven days. PromTUI can remove a simple outer threshold and scope the expression to the alert instance when it can verify the match; check the query notice to see what changed. To save the original expression instead, press uppercase **P**, then **Ctrl+S** in the editor. Press **r** in Alert Details to find the generating rule. PromTUI does not create or edit server-side alerting rules.
+
+For recovered alerts, open [Alert History](docs/alert-history.md). Select an incident and press **p** to graph the underlying metrics around that incident rather than around the current time.
 
 ### Create a named Alerts view
 

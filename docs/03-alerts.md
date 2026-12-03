@@ -4,6 +4,9 @@
 **Status:** Ready for implementation
 **Scope:** Alerts tab, Alertmanager API v2, filtering, details and refresh
 
+This document covers the Current view. See [Alert History](alert-history.md) for
+the historical timeline, incident list, and troubleshooting recovered alerts.
+
 ## 1. Objective
 
 Replace the existing Alerts placeholder with a functional, keyboard-driven Alertmanager alert explorer.
