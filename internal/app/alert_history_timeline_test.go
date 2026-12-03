@@ -11,6 +11,10 @@ import (
 	"promtui/internal/alerthistory"
 )
 
+func historyTimelineRow(event historyEvent, incident alerthistory.Incident, width int, dated, selected bool) string {
+	return historyTimelineColumns(width, dated, nil).eventRow(event, incident, historyRowFocus{selected: selected, lane: -1})
+}
+
 func TestHistoryTimelineLaneReuse(t *testing.T) {
 	first := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 	at := func(seconds int) time.Time { return first.Add(time.Duration(seconds) * time.Second) }
@@ -104,7 +108,7 @@ func TestHistoryTimelineBoundsGraphAtEveryWidth(t *testing.T) {
 		t.Fatalf("bounded graph lost events or did not overflow (%d)", len(events))
 	}
 	for _, width := range []int{1, 24, 42, 80, 120} {
-		if n := ansi.StringWidth(historyTimelineHeader(width, false)); n != width {
+		if n := ansi.StringWidth(historyTimelineColumns(width, false, nil).header()); n != width {
 			t.Errorf("header width = %d, want %d", n, width)
 		}
 		for _, event := range events {

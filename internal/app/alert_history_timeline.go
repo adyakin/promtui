@@ -10,8 +10,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"promtui/internal/alerthistory"
+	"promtui/internal/config"
 	"promtui/internal/graph"
-	"promtui/internal/ui"
 )
 
 const (
@@ -89,6 +89,30 @@ type historyEvent struct {
 	overflow        bool  // incident rendered in the compact overflow lane
 	through         []int // other active lanes spanning this row, sorted
 	overflowThrough bool
+}
+
+type historyEventSpan struct {
+	first, last int
+}
+
+func historyEventSpans(events []historyEvent, count int) []historyEventSpan {
+	spans := make([]historyEventSpan, count)
+	for i := range spans {
+		spans[i].first = -1
+	}
+	for i, event := range events {
+		span := &spans[event.Incident]
+		if span.first < 0 {
+			span.first = i
+		}
+		span.last = i
+	}
+	return spans
+}
+
+type historyRowFocus struct {
+	selected, related bool
+	lane              int // -1 when the selected incident doesn't cross this row.
 }
 
 // historyTimeline builds the chronological event list for a filtered incident
@@ -184,41 +208,60 @@ func assignLanes(events []historyEvent) {
 	}
 }
 
-// historyTimelineHeader renders the column header matching historyTimelineRow.
-func historyTimelineHeader(width int, dated bool) string {
-	c := historyTimelineColumns(width, dated)
+func (c timelineColumns) header() string {
 	graphTitle := "Graph"
 	if c.graph < len(graphTitle) {
 		graphTitle = "·"
 	}
-	return c.row(graphTitle, "Time", "State", "Alert", "Instance")
+	return c.row(graphTitle, "Time", "State", historyColumnHeadings(c.fields))
 }
 
-// historyTimelineRow renders a single event row to `width` terminal cells.
-// Only a viewport should call this; layout is already computed in `event`.
-func historyTimelineRow(event historyEvent, incident alerthistory.Incident, width int, dated, selected bool) string {
-	c := historyTimelineColumns(width, dated)
+// Only the viewport renders event rows; lane layout is already computed.
+func (c timelineColumns) eventRow(event historyEvent, incident alerthistory.Incident, f historyRowFocus) string {
 	state := historyEventState(event, incident)
 	if c.state < len("ALREADY FIRING") && event.kind == historyEventAlreadyFiring {
 		state = "<FIRING"
 	}
-	if !selected {
+	if !f.selected {
 		state = historyEventStyle(event, incident).Render(state)
 	}
-	row := c.row(renderHistoryGraph(event, c.graph), event.At.UTC().Format(c.format), state,
-		alertValue(ui.Plain(incident.Labels["alertname"])), alertValue(ui.Plain(incident.Labels["instance"])))
-	if selected {
-		return selectedRowStyle.Render(row)
+	var fields strings.Builder
+	for i, col := range c.fields {
+		if i > 0 {
+			fields.WriteByte(' ')
+		}
+		value := historyLabelsValue(incident.Labels, col.Field)
+		tint := historySeverityCellTint(col.Field, value)
+		if !f.selected && tint != nil {
+			fields.WriteString(historyTableCell(historyCellValue(col.Column, value), col.width, false, tint))
+		} else {
+			fields.WriteString(alertColumn(historyCellValue(col.Column, value), col.width))
+		}
+	}
+	row := c.row(renderHistoryGraph(event, c.graph, f), event.At.UTC().Format(c.format), state, fields.String())
+	if f.selected {
+		return emphasisHistoryRow(row, selectedRowStyle)
+	}
+	if f.related {
+		return emphasisHistoryRow(row, lipgloss.NewStyle())
 	}
 	return row
 }
 
-type timelineColumns struct {
-	width, graph, state, alert, instance int
-	format                               string
+func emphasisHistoryRow(row string, base lipgloss.Style) string {
+	// Restart the outer emphasis after any colored graph or state cell.
+	prefix, _, _ := strings.Cut(base.Bold(true).Render("x"), "x")
+	row = strings.NewReplacer("\x1b[m", "\x1b[m"+prefix, ansi.ResetStyle, ansi.ResetStyle+prefix).Replace(row)
+	return base.Bold(true).Render(row)
 }
 
-func historyTimelineColumns(width int, dated bool) timelineColumns {
+type timelineColumns struct {
+	width, graph, state int
+	format              string
+	fields              []alertTableColumn
+}
+
+func historyTimelineColumns(width int, dated bool, fields []config.Column) timelineColumns {
 	c := timelineColumns{width: max(0, width), graph: min(historyGraphWidth, max(2, width/12*2)), format: historyTimeFormat}
 	if dated {
 		c.format = historyDatedTimeFormat
@@ -228,20 +271,25 @@ func historyTimelineColumns(width int, dated bool) timelineColumns {
 	}
 	remaining := width - c.graph - len(c.format) - 2
 	c.state = min(20, max(7, remaining/3))
-	c.alert = max(1, remaining-c.state)
-	if c.alert >= 22 {
-		c.instance = c.alert / 3
-		c.alert -= 1 + c.instance
+	fieldWidth := max(1, remaining-c.state)
+	if len(fields) > 0 {
+		c.fields = layoutHistoryColumns(fields, fieldWidth)
+	} else {
+		alert := alertTableColumn{Column: config.Column{Field: "alertname", Title: "Alert"}, width: fieldWidth}
+		if fieldWidth >= 22 {
+			instanceWidth := fieldWidth / 3
+			alert.width -= instanceWidth + 1
+			c.fields = []alertTableColumn{alert, {Column: config.Column{Field: "instance", Title: "Instance"}, width: instanceWidth}}
+		} else {
+			c.fields = []alertTableColumn{alert}
+		}
 	}
 	return c
 }
 
-func (c timelineColumns) row(graph, stamp, state, alert, instance string) string {
+func (c timelineColumns) row(graph, stamp, state, fields string) string {
 	row := timelineColumn(graph, c.graph) + timelineColumn(stamp, len(c.format)) + " " +
-		timelineColumn(state, c.state) + " " + timelineColumn(alert, c.alert)
-	if c.instance > 0 {
-		row += " " + timelineColumn(instance, c.instance)
-	}
+		timelineColumn(state, c.state) + " " + fields
 	return timelineColumn(row, c.width)
 }
 
@@ -315,7 +363,7 @@ func historyEndDuration(incident alerthistory.Incident, endAt time.Time) string 
 // renderHistoryGraph collapses lanes beyond the terminal's graph budget into
 // the last column. A resize changes presentation but leaves lane assignments
 // and the event selected by the viewport intact.
-func renderHistoryGraph(event historyEvent, width int) string {
+func renderHistoryGraph(event historyEvent, width int, focus historyRowFocus) string {
 	parts := make([]string, width/historyGraphCellWidth)
 	for i := range parts {
 		parts[i] = "  "
@@ -336,6 +384,29 @@ func renderHistoryGraph(event historyEvent, width int) string {
 		parts[event.lane] = laneStyle(event.lane).Render(event.kind.glyph()) + " "
 	} else {
 		parts[last] = laneStyle(historyOverflowLane).Render(historyNodeOverflow) + " "
+	}
+	if focus.lane >= 0 {
+		lane := min(focus.lane, last)
+		style := laneStyle(focus.lane).Faint(false).Bold(true)
+		if focus.related || focus.selected {
+			glyph := event.kind.glyph()
+			switch glyph {
+			case historyNodeStart:
+				glyph = "◉"
+			case historyNodeEnd:
+				glyph = "◎"
+			}
+			parts[lane] = style.Render(glyph) + " "
+		} else if lane == last {
+			// Keep an unrelated overflow event's marker in its original cell.
+			marker := "┊"
+			if event.lane >= last {
+				marker = historyNodeOverflow
+			}
+			parts[lane] = detailMissing.Render(marker) + style.Render("┃")
+		} else {
+			parts[lane] = style.Render("┃") + " "
+		}
 	}
 	return strings.Join(parts, "")
 }

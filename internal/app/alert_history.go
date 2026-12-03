@@ -108,6 +108,7 @@ type alertHistoryState struct {
 	// cached derived data; rebuilt on dataset/filter/pending changes only
 	filtered     []alerthistory.Incident // search-matched incidents (timeline set)
 	events       []historyEvent          // timeline layout (from Timeline agent)
+	eventSpans   []historyEventSpan
 	incidentRows []alerthistory.Incident // search-matched + pending filter + sorted
 	occurrences  map[string]occurrenceCounts
 
@@ -456,6 +457,7 @@ func (h *alertHistoryState) rebuild() {
 
 	// Timeline layout from Timeline agent; computed on changes only.
 	h.events = historyTimeline(filtered, h.showPending)
+	h.eventSpans = historyEventSpans(h.events, len(filtered))
 
 	// Incident table rows: hide pending-only when pending disabled; sort.
 	rows := make([]alerthistory.Incident, 0, len(filtered))

@@ -115,6 +115,8 @@ func (m *Model) alertHistoryKey(k tea.KeyPressMsg) tea.Cmd {
 		m.moveHistorySelection("up", 1)
 	case "down":
 		m.moveHistorySelection("down", 1)
+	case "[", "]":
+		return m.jumpHistoryEndpoint(key == "]")
 	case "pgup":
 		m.moveHistorySelection("pgup", m.alertPage())
 	case "pgdown":
@@ -170,6 +172,23 @@ func (m *Model) alertHistoryKey(k tea.KeyPressMsg) tea.Cmd {
 	}
 
 	return nil
+}
+
+func (m *Model) jumpHistoryEndpoint(end bool) tea.Cmd {
+	h := &m.alertHistory
+	if h.mode != alertModeHistory || h.historyRow >= len(h.events) {
+		return nil
+	}
+	event := h.events[h.historyRow]
+	span := h.eventSpans[event.Incident]
+	if end {
+		if !h.events[span.last].kind.isEnd() {
+			m.historyNavigation.status = "This incident has no end event in the selected range"
+			return nil
+		}
+		return m.selectHistoryRow(span.last, false)
+	}
+	return m.selectHistoryRow(span.first, false)
 }
 
 func (h *alertHistoryState) resetScrollsKeepSelection() {

@@ -87,6 +87,7 @@ overlay with `Esc` before switching if the shortcut isn't available.
 | Mode | Keys | Action |
 | --- | --- | --- |
 | History, Incidents | `↑` / `↓` / `PgUp` / `PgDn` / `Home` / `End` | Navigate events or incidents; jump to the beginning or end of the list. |
+| History | `[` / `]` | Jump to the selected incident's first or end event. |
 | History, Incidents | `/`; `t`; `Space`; `R`; `v` | Search historical labels; choose a time range; show or hide pending; refresh history; switch between History and Incidents. |
 | Incidents | `s` | Cycle incident sorting. |
 | History, Incidents | `Enter`; `?` | Open historical details; open help. |

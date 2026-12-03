@@ -20,6 +20,7 @@ type Connection struct {
 	VMAlert            []RuleSource
 	Alerts             TableView
 	AlertDefaultView   string
+	AlertHistory       AlertHistoryColumns
 	TargetsView        TableView
 }
 
@@ -83,15 +84,16 @@ type Config struct {
 }
 
 type rawConnection struct {
-	Name               string         `toml:"name"`
-	URL                string         `toml:"url"`
-	AlertmanagerURL    string         `toml:"alertmanager_url"`
-	InsecureSkipVerify *bool          `toml:"insecure_skip_verify"`
-	Targets            []TargetSource `toml:"-"`
-	VMAlert            []RuleSource   `toml:"-"`
-	Alerts             TableView      `toml:"-"`
-	AlertDefaultView   string         `toml:"-"`
-	TargetsView        TableView      `toml:"-"`
+	Name               string              `toml:"name"`
+	URL                string              `toml:"url"`
+	AlertmanagerURL    string              `toml:"alertmanager_url"`
+	InsecureSkipVerify *bool               `toml:"insecure_skip_verify"`
+	Targets            []TargetSource      `toml:"-"`
+	VMAlert            []RuleSource        `toml:"-"`
+	Alerts             TableView           `toml:"-"`
+	AlertDefaultView   string              `toml:"-"`
+	AlertHistory       AlertHistoryColumns `toml:"-"`
+	TargetsView        TableView           `toml:"-"`
 }
 
 func defaults() settings {
@@ -205,6 +207,7 @@ func resolveConfig(dir string, s settings, insecure bool, raw []rawConnection, v
 		c.Connections = append(c.Connections, Connection{
 			Name: conn.Name, URL: conn.URL, AlertmanagerURL: conn.AlertmanagerURL, InsecureSkipVerify: skipVerify, Targets: conn.Targets,
 			Alerts: conn.Alerts, AlertDefaultView: conn.AlertDefaultView, TargetsView: conn.TargetsView, VMAlert: conn.VMAlert,
+			AlertHistory: conn.AlertHistory,
 		})
 		seen[conn.Name] = true
 	}

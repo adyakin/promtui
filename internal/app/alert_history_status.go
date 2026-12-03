@@ -130,6 +130,8 @@ func (m *Model) alertHistoryFooter() string {
 	hints := []string{"H Mode", "v View", "t Range", "space Pending", "R Refresh", "/ Filter", "Enter Details", "p Graph", "P Original", "r Rule"}
 	if h.mode == alertModeIncidents {
 		hints = append(hints, "s Sort")
+	} else {
+		hints = append([]string{"[ Start", "] End"}, hints...)
 	}
 	hints = append(hints, "y Copy", "? Help", "q Quit")
 	return m.formatFooter(hints, "", "   ")

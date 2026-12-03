@@ -6,6 +6,35 @@ import (
 	"time"
 )
 
+func TestConnectionAlertHistoryColumns(t *testing.T) {
+	const prefix = "connections:\n  vm:\n    url: http://vmselect:8481\n    alert_history:\n"
+	cfg, err := decode("config.yaml", []byte(prefix+`      timeline_columns:
+        - {source: labels.servicename, title: Service, width: 18}
+      incident_columns:
+        - {source: start}
+        - {source: state}
+        - {source: labels.servicename, weight: 2, extract: '^(.*)$'}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := cfg.Connections[0].AlertHistory
+	if len(history.Timeline) != 1 || history.Timeline[0].Field != "labels.servicename" || history.Timeline[0].Width != 18 ||
+		len(history.Incidents) != 3 || history.Incidents[2].Weight != 2 || history.Incidents[2].Extract == nil {
+		t.Fatalf("historical columns were not retained: %+v", history)
+	}
+	for _, input := range []string{
+		"      timeline_columns: []\n",
+		"      timeline_columns: [{source: state}]\n",
+		"      incident_columns: [{source: annotations.summary}]\n",
+		"      incident_columns: [{source: labels.servicename, width: 12, weight: 2}]\n",
+	} {
+		if _, err := decode("config.yaml", []byte(prefix+input)); err == nil || !strings.Contains(err.Error(), "alert_history") {
+			t.Errorf("expected a helpful configuration error for %s, got %v", input, err)
+		}
+	}
+}
+
 func TestAlertHistoryConfiguration(t *testing.T) {
 	tests := []struct {
 		name, file, contents string

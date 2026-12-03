@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"promtui/internal/alerthistory"
+	"promtui/internal/config"
 	"promtui/internal/ui"
 )
 
@@ -186,7 +188,8 @@ func (m *Model) renderTimelineBody(body []string, width int, dated bool, room in
 	// reserve one header row
 	tableRoom := max(1, room-1)
 	headerRow := 3
-	body[headerRow-1] = historyTimelineHeader(width, dated)
+	layout := historyTimelineColumns(width, dated, m.opt.Connection.AlertHistory.Timeline)
+	body[headerRow-1] = layout.header()
 
 	if len(events) == 0 {
 		body[headerRow] = "  " + m.historyEmptyEvents()
@@ -196,11 +199,21 @@ func (m *Model) renderTimelineBody(body []string, width int, dated bool, room in
 	h.clampHistoryScroll(tableRoom)
 	first := h.historyScroll
 	last := min(first+tableRoom, len(events))
+	active := events[h.historyRow]
+	span := h.eventSpans[active.Incident]
+	focusEnd := span.last
+	if !events[span.last].kind.isEnd() {
+		focusEnd = len(events) - 1
+	}
 	for i := first; i < last; i++ {
 		ev := events[i]
 		inc := h.filtered[ev.Incident]
 		selected := i == h.historyRow
-		row := historyTimelineRow(ev, inc, width, dated, selected)
+		focus := historyRowFocus{selected: selected, related: ev.Incident == active.Incident, lane: -1}
+		if i >= span.first && i <= focusEnd {
+			focus.lane = active.lane
+		}
+		row := layout.eventRow(ev, inc, focus)
 		body[headerRow+i-first] = row
 		m.mouseItem(image.Rect(1, headerRow+i-first+2, m.width-1, headerRow+i-first+3),
 			mouseID{"history", historyEventKey(ev, inc)},
@@ -223,7 +236,8 @@ func (m *Model) renderIncidentsBody(body []string, width int, dated bool, room i
 	rows := h.incidentRows
 	tableRoom := max(1, room-1)
 	headerRow := 3
-	body[headerRow-1] = incidentTableHeader(width, dated)
+	layout := incidentColumns(width, dated, m.opt.Connection.AlertHistory.Incidents)
+	body[headerRow-1] = title.Render("  " + historyColumnHeadings(layout))
 
 	if len(rows) == 0 {
 		body[headerRow] = "  " + m.historyEmptyEvents()
@@ -235,7 +249,7 @@ func (m *Model) renderIncidentsBody(body []string, width int, dated bool, room i
 	for i := first; i < last; i++ {
 		inc := rows[i]
 		selected := i == h.incidentRow
-		body[headerRow+i-first] = incidentRow(inc, width, dated, h.rangeEnd(), h.incidentTotalOccurrences(inc.Fingerprint), selected, h.showPending)
+		body[headerRow+i-first] = incidentRow(inc, layout, width, dated, h.rangeEnd(), h.incidentTotalOccurrences(inc.Fingerprint), selected, h.showPending)
 		m.mouseItem(image.Rect(1, headerRow+i-first+2, m.width-1, headerRow+i-first+3),
 			mouseID{"incidents", inc.ID},
 			func() tea.Cmd { return m.selectIncidentRow(i, false) },
@@ -274,26 +288,8 @@ func (h *alertHistoryState) clampIncidentScroll(room int) {
 	h.incidentScroll = max(0, min(h.incidentScroll, maxScroll))
 }
 
-// incident table columns
-func incidentTableHeader(width int, dated bool) string {
-	cols := incidentColumns(width-2, dated)
-	var line strings.Builder
-	line.WriteString("  ")
-	for i, c := range cols {
-		if i > 0 {
-			line.WriteByte(' ')
-		}
-		line.WriteString(alertColumn(c.title, c.width))
-	}
-	return title.Render(line.String())
-}
-
-type incidentColumn struct {
-	title string
-	width int
-}
-
-func incidentColumns(width int, dated bool) []incidentColumn {
+func incidentColumns(width int, dated bool, configured []config.Column) []alertTableColumn {
+	width -= 2 // selection marker
 	timeWidth := 5
 	if dated {
 		timeWidth = 9
@@ -301,13 +297,39 @@ func incidentColumns(width int, dated bool) []incidentColumn {
 			timeWidth = 16
 		}
 	}
+	if len(configured) > 0 {
+		columns := append([]config.Column(nil), configured...)
+		for i := range columns {
+			c := &columns[i]
+			if c.Width != 0 || c.Weight != 0 {
+				continue
+			}
+			switch c.Field {
+			case "start", "end":
+				c.Width = timeWidth
+			case "state":
+				c.Width = len("PENDING AT RANGE END")
+			case "duration":
+				c.Width = 9
+			case "severity", "labels.severity":
+				c.Width = 8
+			}
+		}
+		return layoutHistoryColumns(columns, width)
+	}
 	stateWidth := 7
 	if width >= 95 {
 		stateWidth = 20
 	}
-	cols := []incidentColumn{{"Start", timeWidth}, {"State", stateWidth}, {"Alert", 1}}
+	column := func(field string, width int) alertTableColumn {
+		c := config.Column{Field: field}
+		c.Title = historyColumnTitle(c)
+		return alertTableColumn{Column: c, width: width}
+	}
+	cols := []alertTableColumn{column("start", timeWidth), column("state", stateWidth), column("alertname", 1)}
 	left := width - timeWidth - stateWidth - 3
-	for _, column := range []incidentColumn{{"Duration", 9}, {"Ended", timeWidth}, {"Instance", 14}, {"Severity", 8}, {"Occ", 3}} {
+	for _, column := range []alertTableColumn{column("duration", 9), column("end", timeWidth),
+		column("severity", 8), column("instance", 14), column("occurrences", 3)} {
 		if left-column.width >= 12 {
 			cols = append(cols, column)
 			left -= column.width + 1
@@ -317,21 +339,17 @@ func incidentColumns(width int, dated bool) []incidentColumn {
 	return cols
 }
 
-func incidentRow(inc alerthistory.Incident, width int, dated bool, rangeEnd time.Time, occurrences int, selected, showPending bool) string {
-	cols := incidentColumns(width-2, dated)
-	formatTime := func(t time.Time) string {
+func incidentRow(inc alerthistory.Incident, cols []alertTableColumn, width int, dated bool, rangeEnd time.Time, occurrences int, selected, showPending bool) string {
+	formatTime := func(t time.Time, cellWidth int) string {
 		if t.IsZero() {
 			return "—"
 		}
-		if dated && cols[0].width == 9 {
+		if dated && cellWidth < len(historyDatedTimeFormat) {
 			return t.UTC().Format(historyCompactTime)
 		}
 		return historyTime(t, dated)
 	}
 	state := incidentState(inc, showPending)
-	if cols[1].width >= 20 {
-		state = incidentStateLabel(inc, showPending)
-	}
 	dur, ok := incidentDuration(inc, rangeEnd)
 	durStr := "—"
 	if ok {
@@ -343,23 +361,50 @@ func incidentRow(inc alerthistory.Incident, width int, dated bool, rangeEnd time
 			durStr += "?"
 		}
 	}
-	values := map[string]string{
-		"Start": formatTime(inc.Start(showPending)), "Ended": formatTime(inc.EndAt),
-		"Alert": inc.Labels["alertname"], "Instance": inc.Labels["instance"], "Severity": inc.Labels["severity"],
-		"Duration": durStr, "State": state, "Occ": fmt.Sprintf("%d", occurrences),
-	}
-
 	var line strings.Builder
+	marker := "  "
+	if selected {
+		marker = "› "
+	}
+	line.WriteString(historyTableCell(marker, 2, selected, nil))
 	for i, c := range cols {
 		if i > 0 {
-			line.WriteByte(' ')
+			line.WriteString(historyTableCell(" ", 1, selected, nil))
 		}
-		line.WriteString(alertColumn(alertValue(values[c.title]), c.width))
+		value := historyLabelsValue(inc.Labels, c.Field)
+		tint := historySeverityCellTint(c.Field, value)
+		switch c.Field {
+		case "start":
+			value = formatTime(inc.Start(showPending), c.width)
+		case "end":
+			value = formatTime(inc.EndAt, c.width)
+		case "state":
+			value, tint = state, incidentStateTint(state)
+			if c.width >= len("PENDING AT RANGE END") {
+				value = incidentStateLabel(inc, showPending)
+			}
+		case "duration":
+			value = durStr
+		case "occurrences":
+			value = fmt.Sprintf("%d", occurrences)
+		}
+		line.WriteString(historyTableCell(historyCellValue(c.Column, value), c.width, selected, tint))
 	}
 	row := line.String()
-	// truncate + pad to width
-	row = timelineColumn(row, width-2)
-	return renderStatusRow(width, selected, row, "", "", nil)
+	return row + historyTableCell("", max(0, width-ansi.StringWidth(row)), selected, nil)
+}
+
+func incidentStateTint(state string) color.Color {
+	switch state {
+	case "FIRING":
+		return statusRed
+	case "OK":
+		return statusGreen
+	case "PENDING":
+		return statusYellow
+	default:
+		return nil
+	}
 }
 
 // formatDuration renders a duration like alertDuration without re-deriving now.
