@@ -304,7 +304,7 @@ func rulesDetails(n *ruleNode, width int) []string {
 		rows = append(rows, detailField("Error", ": ", ansi.Truncate(ui.Plain(err), max(1, width-11), "…"), true)+" [e]")
 	}
 	if n.parent != nil {
-		add("Source", n.source.Name)
+		add("Source", alertSourceName(n.source.RuleSource))
 	}
 	if n.source.err != nil || n.parent == nil {
 		add("Source status", n.source.status())

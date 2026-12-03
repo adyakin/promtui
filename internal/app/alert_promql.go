@@ -17,11 +17,7 @@ type alertNavigation struct {
 	serial uint64
 	cancel context.CancelFunc
 	row    alertRow
-	cache  struct {
-		row alertRow
-		at  time.Time
-		api.VMAlert
-	}
+	picker *alertSourcePicker
 }
 
 type alertRuleMatch struct {
@@ -39,7 +35,7 @@ type alertNavigationDone struct {
 	rules             *api.Rules
 	exact, candidates []alertRuleMatch
 	graph             query.AlertGraph
-	fromCache         bool
+	notice            string
 	err               error
 }
 
@@ -78,21 +74,19 @@ func (m *Model) navigateAlert(action string) tea.Cmd {
 	a := &m.alerts
 	row := a.detail
 	expression, err := alertGeneratorExpression(row.GeneratorURL)
-	var ref api.VMAlertRef
 	source := -1
 	if err != nil {
 		u, parseErr := url.Parse(row.GeneratorURL)
 		if parseErr == nil && strings.HasSuffix(u.Path, "/alert") && (len(m.opt.Connection.VMAlert) != 0 || u.Query().Has("group_id") || u.Query().Has("alert_id")) {
-			bases := make([]string, len(m.opt.Connection.VMAlert))
-			for i, s := range m.opt.Connection.VMAlert {
-				bases[i] = s.URL
+			ref, refErr := api.ParseVMAlertRef(row.GeneratorURL)
+			if refErr != nil {
+				a.detailStatus = refErr.Error()
+				return nil
 			}
-			ref, source, err = api.ResolveVMAlert(row.GeneratorURL, bases)
+			return m.resolveAlertSources(action, row, ref)
 		}
-		if err != nil {
-			a.detailStatus = err.Error()
-			return nil
-		}
+		a.detailStatus = err.Error()
+		return nil
 	} else if len(m.opt.Connection.VMAlert) == 0 {
 		source = 0 // Prometheus rules are served by the current TSDB.
 	}
@@ -104,34 +98,37 @@ func (m *Model) navigateAlert(action string) tea.Cmd {
 		return nil
 	}
 
-	n := &m.alertNavigation
-	timeout := m.requestTimeout()
+	return m.startAlertAction(alertNavigationDone{action: action, row: row, source: source,
+		meta: api.VMAlert{Expression: expression}})
+}
+
+func (m *Model) beginAlertNavigation(row alertRow, status string) context.Context {
 	ctx, cancel := context.WithCancel(context.Background())
-	n.cancel, n.row = cancel, row
-	msg := alertNavigationDone{serial: n.serial, action: action, row: row, source: source,
-		meta: api.VMAlert{Expression: expression}}
-	a.detailStatus = "Resolving alert query…"
+	m.alertNavigation.cancel, m.alertNavigation.row = cancel, row
+	m.alerts.detailStatus = status
+	return ctx
+}
+
+func (m *Model) startAlertAction(msg alertNavigationDone) tea.Cmd {
+	action, row := msg.action, msg.row
+	ref := api.VMAlertRef{GroupID: msg.meta.GroupID, AlertID: msg.meta.ID}
+	status := "Resolving alert query…"
 	if action == "r" {
-		a.detailStatus = "Resolving generating rule…"
+		status = "Resolving generating rule…"
 	}
+	ctx := m.beginAlertNavigation(row, status)
+	msg.serial = m.alertNavigation.serial
+	timeout := m.requestTimeout()
 	httpClient := m.connectionHTTP()
 	tsdb := api.Client{Base: m.opt.Connection.URL, HTTP: httpClient}
 	var ruleAPI api.Client
 	var cachedRules *api.Rules
-	if source >= 0 {
-		s := &m.rules.sources[source]
+	if msg.source >= 0 {
+		s := &m.rules.sources[msg.source]
 		ruleAPI = api.Client{Base: s.URL, HTTP: httpClient}
 		cachedRules = s.data
 	}
-	if ref.AlertID != "" && sameAlertNavigation(n.cache.row, row) && time.Since(n.cache.at) < 30*time.Second {
-		msg.meta, msg.fromCache = n.cache.VMAlert, true
-	}
 	return func() tea.Msg {
-		if ref.AlertID != "" && !msg.fromCache {
-			request, done := context.WithTimeout(ctx, timeout)
-			msg.meta, msg.err = ruleAPI.VMAlert(request, ref)
-			done()
-		}
 		data := cachedRules
 		if action == "r" && data == nil {
 			request, done := context.WithTimeout(ctx, timeout)
@@ -144,7 +141,7 @@ func (m *Model) navigateAlert(action string) tea.Cmd {
 			msg.rules, data = &fresh, &fresh
 		}
 		msg.exact, msg.candidates = matchAlertRules(data, row, msg.meta, ref)
-		if action == "r" && data != nil && msg.rules == nil && len(msg.exact) != 1 {
+		if action == "r" && msg.rules == nil && len(msg.exact) != 1 {
 			// The cached snapshot may predate this alert's rule or instance.
 			request, done := context.WithTimeout(ctx, timeout)
 			fresh, fetchErr := ruleAPI.Rules(request)
@@ -155,8 +152,8 @@ func (m *Model) navigateAlert(action string) tea.Cmd {
 			}
 		}
 		if action == "r" {
-			if data != nil {
-				msg.err = nil // Rules can still show search results if exact resolution failed.
+			if ref.AlertID != "" && len(msg.exact) != 1 {
+				msg.err = errors.New("Exact generating rule unavailable in the selected vmalert source")
 			}
 			return msg
 		}
@@ -166,14 +163,12 @@ func (m *Model) navigateAlert(action string) tea.Cmd {
 			if msg.meta.ActiveAt.IsZero() {
 				msg.meta.ActiveAt = fallback.activeAt
 			}
-			if strings.TrimSpace(msg.meta.Expression) != "" {
-				msg.err = nil
-			}
 		}
-		if strings.TrimSpace(msg.meta.Expression) == "" && msg.err == nil {
+		if strings.TrimSpace(msg.meta.Expression) == "" {
 			msg.err = errors.New("No alert expression available")
+			return msg
 		}
-		if msg.err == nil && action == "p" {
+		if action == "p" {
 			now := time.Now()
 			at := alertActivation(msg.meta, row)
 			if at.IsZero() || at.After(now) || at.Before(now.Add(-presets[len(presets)-1])) {
@@ -200,12 +195,16 @@ func (m *Model) alertNavigationVisible() bool {
 func (m *Model) cancelAlertNavigation() {
 	n := &m.alertNavigation
 	n.serial++
+	if n.picker != nil {
+		n.picker = nil
+		m.mouseModal()
+		m.mouse.last = mouseClick{}
+		m.alerts.detailStatus = ""
+	}
 	if n.cancel != nil {
 		n.cancel()
 		n.cancel = nil
-		if m.alerts.detailStatus == "Resolving alert query…" || m.alerts.detailStatus == "Resolving generating rule…" {
-			m.alerts.detailStatus = ""
-		}
+		m.alerts.detailStatus = ""
 	}
 }
 
@@ -215,21 +214,44 @@ func (m *Model) onAlertNavigation(msg alertNavigationDone) tea.Cmd {
 		return nil
 	}
 	m.cancelAlertNavigation()
-	if msg.meta.ID != "" && !msg.fromCache {
-		n.cache.row, n.cache.at, n.cache.VMAlert = msg.row, time.Now(), msg.meta
-	}
 	if msg.err != nil {
-		m.alerts.detailStatus = msg.err.Error()
+		m.alerts.detailStatus = joinAlertNotice(msg.err.Error(), msg.notice)
 		return nil
 	}
-	switch msg.action {
-	case "r":
-		return m.openAlertRule(msg)
-	case "P":
-		return m.showAlertQuery(msg.meta.Expression, "", time.Time{})
-	default:
-		return m.showAlertQuery(msg.graph.Expression, msg.graph.Notice, alertActivation(msg.meta, msg.row))
+	if msg.action == "r" {
+		cmd := m.openAlertRule(msg)
+		m.rules.notice = joinAlertNotice(msg.notice, m.rules.notice)
+		return cmd
 	}
+	expression, notice := msg.meta.Expression, ""
+	var at time.Time
+	if msg.action == "p" {
+		expression, notice = msg.graph.Expression, msg.graph.Notice
+		at = alertActivation(msg.meta, msg.row)
+	}
+	cmd := m.showAlertQuery(expression, notice, at)
+	if msg.notice != "" {
+		switch {
+		case m.activeTab == alertsTab:
+			m.alerts.detailStatus = joinAlertNotice(m.alerts.detailStatus, msg.notice)
+		case notice != "":
+			m.notice = joinAlertNotice(msg.notice, notice)
+			m.alertQueryNotice = m.notice
+		default:
+			m.notice = msg.notice
+		}
+	}
+	return cmd
+}
+
+func joinAlertNotice(status, notice string) string {
+	if status == "" {
+		return notice
+	}
+	if notice == "" {
+		return status
+	}
+	return status + " · " + notice
 }
 
 func alertActivation(meta api.VMAlert, row alertRow) time.Time {

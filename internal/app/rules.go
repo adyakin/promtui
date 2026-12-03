@@ -169,6 +169,10 @@ func (m *Model) onRulesTick(now time.Time) tea.Cmd {
 func (s *rulesState) indexSource(i int) {
 	src := &s.sources[i]
 	root := &ruleNode{id: fmt.Sprintf("%q", src.Name), title: src.Name, source: src}
+	if src.Name == "" {
+		root.id = fmt.Sprintf("unnamed:%d", i)
+		root.title = alertSourceName(src.RuleSource)
+	}
 	s.roots[i] = root
 	if src.data == nil {
 		return

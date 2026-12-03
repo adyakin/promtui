@@ -62,6 +62,12 @@ func (m *Model) shellKey(key tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 		return m.alertSavedKey(key), true
 	}
+	if m.alertNavigation.picker != nil {
+		if key.Keystroke() == "ctrl+q" {
+			return m.act("quit", "", 0), true
+		}
+		return m.alertSourceKey(key.String()), true
+	}
 	if m.activeTab == routingTab && m.routing.dialog != routingNoDialog && !m.pickingConnection {
 		return m.routingModalKey(key.String()), true
 	}

@@ -55,12 +55,24 @@ For that connection, only the listed sources are queried. Prometheus and
 vmalert use the same endpoint, with path prefixes preserved. Sources inherit
 `insecure_skip_verify` and the configured timeout.
 
-From **Alert Details**, press **r** to find the generating rule. For vmalert,
-the generator link must match a configured source's host, port, scheme, and
-path prefix (hostnames are case-insensitive). A link ending in `/vmalert/alert`
-can also match the configured base without the `/vmalert` suffix. PromTUI
-uses the group and rule IDs to select the rule. If it cannot identify an exact
-rule, Rules shows search results instead.
+From **Alert Details**, press **r** to find the generating rule, **p** to run
+a scoped historical graph, or **P** to open the original expression. For
+vmalert, PromTUI reads the group and alert IDs from the generator link and
+queries all vmalert sources configured for the current connection in parallel.
+The advertised host, port, and path can differ from the API endpoints.
+
+One match continues immediately. When several sources return the alert, the
+**Select vmalert source** overlay shows each match in configuration order.
+Sources show their configured name or, if unnamed, their endpoint. Choose a
+row with the arrow keys or mouse, then press **Enter** to continue the original
+action. **Esc** returns to Alert Details. While requests are running,
+**Ctrl+C** cancels navigation.
+
+A source failure does not block navigation through another matching source.
+When no source matches, Alert Details reports why. Rule navigation uses the
+selected source's group and rule IDs. If the exact rule is unavailable there,
+PromTUI reports it in Alert Details. Both graph actions still use the current
+connection's TSDB.
 
 Rules refreshes with **r** or when enabled with
 [`auto_refresh.rules`](configuration.md#pane-auto-refresh). Sources are fetched

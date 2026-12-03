@@ -253,7 +253,7 @@ var presets = []time.Duration{15 * time.Minute, time.Hour, 6 * time.Hour, 24 * t
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	model, cmd := m.update(msg)
-	if m.alertNavigation.cancel != nil && !m.alertNavigationVisible() {
+	if (m.alertNavigation.cancel != nil || m.alertNavigation.picker != nil) && !m.alertNavigationVisible() {
 		m.cancelAlertNavigation()
 	}
 	draw := m.syncGraph(msg)
@@ -286,6 +286,8 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.onRulesLoaded(v, time.Now())
 	case alertNavigationDone:
 		return m, m.onAlertNavigation(v)
+	case alertSourcesResolved:
+		return m, m.onAlertSourcesResolved(v)
 	case paneRefreshTick:
 		return m, m.onPaneRefreshTick(v, time.Now())
 	case routingLoaded:

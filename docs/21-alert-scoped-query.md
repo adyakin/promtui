@@ -85,25 +85,14 @@ Keep identifiers as strings to avoid precision loss.
 
 ### Source resolution
 
-Resolve the generator URL against configured vmalert sources.
+Read the alert and group IDs from the generator URL. On navigation, query the
+current connection's configured vmalert sources in parallel, preserving each
+API URL prefix and the connection's TLS settings. Individual alert requests
+are only made on demand.
 
-Requirements:
-
-- Support multiple vmalert sources per connection.
-- Respect configured TLS verification settings.
-- Reuse existing HTTP client infrastructure.
-- Preserve configured URL prefixes.
-- Handle hostname case differences.
-- Do not arbitrarily request unconfigured destinations supplied by generator URLs.
-- Do not silently select the first vmalert source when source resolution is ambiguous.
-
-Resolve metadata on demand when the user invokes a navigation action.
-
-Do not request individual alert metadata during normal Alerts refresh.
-
-Handle alerts that have already resolved and are no longer available through the individual alert endpoint.
-
-Where possible, reuse cached rule information as a fallback, but never silently select an ambiguous rule.
+Continue with a single matching source or prompt for a source when there are
+multiple matches. If all sources miss the alert or fail, report the outcome in
+Alert Details. See [Rules](rules.md) for the source chooser and controls.
 
 ## 3. Troubleshooting expression generation
 
