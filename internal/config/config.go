@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,6 +73,7 @@ type settings struct {
 	Terminal       terminalSettings `toml:"terminal" yaml:"terminal"`
 	UI             uiSettings       `toml:"ui" yaml:"ui"`
 	AutoRefresh    AutoRefresh      `toml:"auto_refresh" yaml:"auto_refresh"`
+	AlertHistory   AlertHistory     `toml:"-" yaml:"-"`
 }
 
 type Config struct {
@@ -94,9 +96,10 @@ type rawConnection struct {
 
 func defaults() settings {
 	return settings{
-		General:  generalSettings{History: 1000},
-		Query:    querySettings{Timeout: 30 * time.Second, Range: time.Hour, MaxSeries: 500},
-		Terminal: terminalSettings{ProgramStatus: true},
+		General:      generalSettings{History: 1000},
+		Query:        querySettings{Timeout: 30 * time.Second, Range: time.Hour, MaxSeries: 500},
+		Terminal:     terminalSettings{ProgramStatus: true},
+		AlertHistory: AlertHistory{DefaultRange: DefaultAlertHistoryRange},
 	}
 }
 
@@ -141,9 +144,14 @@ func decode(path string, data []byte) (Config, error) {
 			settings
 			InsecureSkipVerify bool            `toml:"insecure_skip_verify"`
 			Connections        []rawConnection `toml:"connections"`
+			Alerts             struct {
+				History AlertHistory `toml:"history"`
+			} `toml:"alerts"`
 		}{settings: s}
+		raw.Alerts.History = s.AlertHistory
 		_, err = toml.Decode(string(data), &raw)
 		s, global, connections = raw.settings, raw.InsecureSkipVerify, raw.Connections
+		s.AlertHistory = raw.Alerts.History
 	default:
 		err = fmt.Errorf("unsupported configuration extension (expected .yaml, .yml, or .toml)")
 	}
@@ -211,6 +219,8 @@ func resolveConfig(dir string, s settings, insecure bool, raw []rawConnection, v
 		return c, fmt.Errorf("query.default_range must be positive")
 	case c.Query.Timeout <= 0:
 		return c, fmt.Errorf("query.timeout must be positive")
+	case !slices.Contains(AlertHistoryRanges(), c.AlertHistory.DefaultRange):
+		return c, fmt.Errorf("alerts.history.default_range must be one of 1h, 4h, 8h, 12h, 24h, 48h, or 168h")
 	}
 	for _, pane := range []struct {
 		name     string

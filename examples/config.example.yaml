@@ -24,9 +24,12 @@ auto_refresh:
   silences: 0s
   routing: 0s
 
-# Available from Ctrl+O in Alerts. Extra layouts can live in alert_views.d/
-# alongside this file, in .yaml files with a top-level `views:` mapping.
 alerts:
+  history:
+    default_range: 8h
+    show_pending: false
+  # Available from Ctrl+O in Current Alerts. Extra layouts can live in
+  # alert_views.d/ beside this file, in .yaml files with a `views:` mapping.
   views:
     compact:
       columns:
@@ -44,7 +47,7 @@ alerts:
 connections:
   local:
     url: http://localhost:9090
-    # alertmanager_url: http://localhost:9093 # Alerts, Silences, and Routing
+    # alertmanager_url: http://localhost:9093 # Current Alerts, Silences, and Routing
     # alerts:
     #   default_view: compact
   cluster:

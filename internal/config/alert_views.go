@@ -14,7 +14,7 @@ type alertViewRegistry struct {
 	origins map[string]string
 }
 
-func (r *alertViewRegistry) loadMain(path string, node yaml.Node) error {
+func (r *alertViewRegistry) loadMain(path string, node yaml.Node, history *AlertHistory) error {
 	if node.Kind == 0 {
 		return nil
 	}
@@ -22,18 +22,24 @@ func (r *alertViewRegistry) loadMain(path string, node yaml.Node) error {
 	if n.Kind != yaml.MappingNode {
 		return fmt.Errorf("alerts: expected a mapping")
 	}
-	seenViews := false
+	seen := make(map[string]bool)
 	for i := 0; i < len(n.Content); i += 2 {
 		key := n.Content[i].Value
-		if key != "views" {
+		if seen[key] {
+			return fmt.Errorf("alerts.%s: duplicate property", key)
+		}
+		seen[key] = true
+		switch key {
+		case "views":
+			if err := r.add(path, "alerts.views", n.Content[i+1]); err != nil {
+				return err
+			}
+		case "history":
+			if err := history.decodeYAML(n.Content[i+1]); err != nil {
+				return fmt.Errorf("alerts.history: %w", err)
+			}
+		default:
 			return fmt.Errorf("alerts: unknown property %q", key)
-		}
-		if seenViews {
-			return fmt.Errorf("alerts.views: duplicate property")
-		}
-		seenViews = true
-		if err := r.add(path, "alerts.views", n.Content[i+1]); err != nil {
-			return err
 		}
 	}
 	return nil

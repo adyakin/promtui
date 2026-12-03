@@ -20,6 +20,10 @@ program_status = true
 [ui]
 mouse = false # Set to true for clicking and wheel scrolling.
 
+[alerts.history]
+default_range = "8h"
+show_pending = false
+
 # Use a positive interval (e.g. "30s") to poll the open pane.
 [auto_refresh]
 alerts = "0s"

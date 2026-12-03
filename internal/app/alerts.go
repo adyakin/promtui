@@ -222,6 +222,12 @@ func (m *Model) fetchAlerts() tea.Cmd {
 }
 
 func (m *Model) alertsOnEntry(now time.Time) tea.Cmd {
+	if h := &m.alertHistory; h.mode != alertModeCurrent {
+		if h.dataset == nil && !h.loading && h.err == nil {
+			return m.startAlertHistoryLoad(historyLoadOptions{})
+		}
+		return nil
+	}
 	a := &m.alerts
 	if a.lastOK.IsZero() {
 		return m.refreshAlerts()
@@ -230,6 +236,9 @@ func (m *Model) alertsOnEntry(now time.Time) tea.Cmd {
 }
 
 func (m *Model) scheduleAlertsTick(now time.Time) tea.Cmd {
+	if m.alertHistory.mode != alertModeCurrent {
+		return nil
+	}
 	a := &m.alerts
 	var due time.Time
 	if a.cancel == nil && !errors.Is(a.err, alertmanager.ErrConfig) {
@@ -239,6 +248,9 @@ func (m *Model) scheduleAlertsTick(now time.Time) tea.Cmd {
 }
 
 func (m *Model) onAlertsTick(now time.Time) tea.Cmd {
+	if m.alertHistory.mode != alertModeCurrent {
+		return nil
+	}
 	a := &m.alerts
 	if refreshDue(refreshDeadline(a.lastDone, m.opt.AutoRefresh.Alerts), now) && !errors.Is(a.err, alertmanager.ErrConfig) {
 		cmd := m.refreshAlerts()
@@ -312,6 +324,17 @@ func (a *alertsState) setError(err error, keepDetails bool) {
 func (m *Model) alertsKey(k tea.KeyPressMsg) tea.Cmd {
 	a := &m.alerts
 	key := k.String()
+	// Alert history modes (History / Incidents) route to history handler.
+	// Current-alert state is preserved untouched.
+	if m.alertHistory.mode != alertModeCurrent {
+		return m.alertHistoryKey(k)
+	}
+	// H cycle into historical modes. History reads TSDB, not Alertmanager, so
+	// it works even when Current has no Alertmanager URL or an error; not while
+	// editing a filter.
+	if (key == "H" || key == "shift+h") && !a.input.Focused() && !a.help && a.dialog == alertNoDialog {
+		return m.cycleAlertMode()
+	}
 	if k.Keystroke() == "alt+s" {
 		a.help = false
 		if a.dialog == alertStatusDialog {

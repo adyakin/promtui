@@ -20,6 +20,8 @@ PromTUI never rewrites either file.
 | `query.timeout` | `30s` |
 | `query.default_range` | `1h` |
 | `query.max_series` | `500` |
+| `alerts.history.default_range` | `8h`; sets the initial [Alert History](alert-history.md) time range |
+| `alerts.history.show_pending` | `false`; starts history with only incidents that reached firing |
 | `auto_refresh` | Off for every pane; see [Pane auto-refresh](#pane-auto-refresh) |
 | `terminal.program_status` | `true`; reports explicit PromQL query status to the terminal via OSC 7501 |
 | `ui.mouse` | `false`; enables optional mouse reporting |
@@ -37,6 +39,25 @@ Set `terminal.program_status` to `false` to suppress OSC 7501 reports. The
 setting does not change the in-app status or error messages.
 
 See the [keyboard reference](keybindings.md) for pane and dialog shortcuts.
+
+## Alert History
+
+Set the optional defaults at the top level, alongside any existing Alerts view
+configuration:
+
+```yaml
+alerts:
+  history:
+    default_range: 8h
+    show_pending: false
+```
+
+For TOML, use `[alerts.history]` and quote the duration (for example,
+`default_range = "8h"`). Use `168h` for the 7-day preset in either format.
+
+History reads `ALERTS` from the connection's Prometheus or VictoriaMetrics
+`url`. The `alertmanager_url` is used by Current Alerts. See
+[Alert History](alert-history.md) for backend requirements and interpretation.
 
 ## Pane auto-refresh
 
@@ -63,6 +84,9 @@ auto_refresh:
 In TOML, use an `[auto_refresh]` table and quote durations (for example,
 `alerts = "30s"`). Silences still updates start and expiry states locally
 without polling Alertmanager.
+
+The Alerts polling setting applies to the Current view. Historical views
+refresh on demand.
 
 ## Mouse and terminal links
 

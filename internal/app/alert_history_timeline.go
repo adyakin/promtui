@@ -1,0 +1,349 @@
+package app
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"time"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"promtui/internal/alerthistory"
+	"promtui/internal/graph"
+	"promtui/internal/ui"
+)
+
+const (
+	// maxHistoryGraphLanes bounds concurrent graph lanes. Incidents that would
+	// need a further lane share a compact overflow lane; every event stays
+	// readable. Graph width never consumes the whole terminal.
+	maxHistoryGraphLanes = 8
+	// historyGraphCellWidth is the terminal cell width of one lane.
+	historyGraphCellWidth = 2
+	// historyOverflowLane is the lane index used for compact overflow.
+	historyOverflowLane = maxHistoryGraphLanes
+	// historyGraphWidth is the constant rendered graph width in cells.
+	historyGraphWidth = (maxHistoryGraphLanes + 1) * historyGraphCellWidth
+
+	historyTimeFormat      = "15:04"
+	historyCompactTime     = "02 15:04"
+	historyDatedTimeFormat = "2006-01-02 15:04"
+
+	// Graph node glyphs. State is never communicated by color alone.
+	historyNodeStart    = "●" // pending / firing / already-firing onset
+	historyNodeEnd      = "○" // inferred recovery
+	historyNodeUnknown  = "?" // unknown terminal event
+	historyNodeThrough  = "│" // active lane passing through this row
+	historyNodeOverflow = "+" // compact overflow representation
+)
+
+// historyEventKind classifies one lifecycle transition on the timeline.
+type historyEventKind uint8
+
+const (
+	historyEventPending historyEventKind = iota
+	historyEventFiring
+	historyEventAlreadyFiring // firing onset not visible at range start
+	historyEventResolved      // inferred recovery
+	historyEventUnknownEnd    // unknown terminal event (UnknownEnd)
+)
+
+// orderKey gives deterministic ordering for events sharing a timestamp:
+// pending before firing before end, starts before ends for one incident.
+func (k historyEventKind) orderKey() int {
+	switch k {
+	case historyEventPending:
+		return 1
+	case historyEventFiring, historyEventAlreadyFiring:
+		return 2
+	default: // historyEventResolved, historyEventUnknownEnd
+		return 3
+	}
+}
+
+func (k historyEventKind) isEnd() bool {
+	return k == historyEventResolved || k == historyEventUnknownEnd
+}
+
+func (k historyEventKind) glyph() string {
+	switch k {
+	case historyEventResolved:
+		return historyNodeEnd
+	case historyEventUnknownEnd:
+		return historyNodeUnknown
+	default:
+		return historyNodeStart
+	}
+}
+
+// historyEvent is one chronological lifecycle transition rendered on the
+// timeline. Incident indexes the passed (already filtered) incident set.
+// Fields below Incident/At are private graph layout, filled by historyTimeline.
+type historyEvent struct {
+	Incident int
+	At       time.Time
+
+	kind            historyEventKind
+	lane            int   // graph lane; historyOverflowLane when overflow
+	overflow        bool  // incident rendered in the compact overflow lane
+	through         []int // other active lanes spanning this row, sorted
+	overflowThrough bool
+}
+
+// historyTimeline builds the chronological event list for a filtered incident
+// set. Events are oldest first; ties are broken deterministically (pending →
+// firing → end, then incident index, then kind). Graph lanes are assigned when
+// an incident begins, kept stable until it ends, released after recovery and
+// reused; layout is independent of any viewport and computed once here.
+//
+// With showPending=false pending-only incidents are hidden and pending events
+// are omitted; firing/recovery events are preserved. The incident model itself
+// is unchanged, so toggling pending only re-runs this layout.
+func historyTimeline(incidents []alerthistory.Incident, showPending bool) []historyEvent {
+	events := make([]historyEvent, 0, len(incidents)*2)
+
+	for idx, inc := range incidents {
+		firing := !inc.FiringAt.IsZero()
+		// Pending-only incidents (never fired) are visible only with pending.
+		if !firing && (!showPending || inc.PendingAt.IsZero()) {
+			continue
+		}
+		if showPending && !inc.PendingAt.IsZero() {
+			events = append(events, historyEvent{Incident: idx, At: inc.PendingAt, kind: historyEventPending})
+		}
+		if firing {
+			kind := historyEventFiring
+			if inc.StartBeforeRange(false) {
+				// Do not invent a new firing onset at the range boundary.
+				kind = historyEventAlreadyFiring
+			}
+			events = append(events, historyEvent{Incident: idx, At: inc.FiringAt, kind: kind})
+		}
+		if !inc.EndAt.IsZero() {
+			kind := historyEventResolved
+			if inc.UnknownEnd {
+				kind = historyEventUnknownEnd
+			}
+			events = append(events, historyEvent{Incident: idx, At: inc.EndAt, kind: kind})
+		}
+	}
+
+	slices.SortStableFunc(events, func(a, b historyEvent) int {
+		if c := a.At.Compare(b.At); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.kind.orderKey(), b.kind.orderKey()); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.Incident, b.Incident); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.kind, b.kind)
+	})
+
+	assignLanes(events)
+	return events
+}
+
+// assignLanes performs deterministic interval-graph lane allocation. A lane is
+// claimed at an incident's first event, stable while active, released on end,
+// and reused. Incidents beyond maxHistoryGraphLanes share the overflow lane.
+func assignLanes(events []historyEvent) {
+	var active [maxHistoryGraphLanes]bool
+	overflow := 0
+	lanes := make(map[int]int)
+	for idx := range events {
+		e := &events[idx]
+		lane, exists := lanes[e.Incident]
+		if !exists {
+			lane = slices.Index(active[:], false)
+			if lane == -1 {
+				lane = historyOverflowLane
+				overflow++
+			} else {
+				active[lane] = true
+			}
+			lanes[e.Incident] = lane
+		}
+		e.lane, e.overflow = lane, lane == historyOverflowLane
+		e.overflowThrough = overflow > 1 || overflow == 1 && !e.overflow
+		for i, occupied := range active {
+			if occupied && i != lane {
+				e.through = append(e.through, i)
+			}
+		}
+		if e.kind.isEnd() {
+			if e.overflow {
+				overflow--
+			} else {
+				active[lane] = false
+			}
+			delete(lanes, e.Incident)
+		}
+	}
+}
+
+// historyTimelineHeader renders the column header matching historyTimelineRow.
+func historyTimelineHeader(width int, dated bool) string {
+	c := historyTimelineColumns(width, dated)
+	graphTitle := "Graph"
+	if c.graph < len(graphTitle) {
+		graphTitle = "·"
+	}
+	return c.row(graphTitle, "Time", "State", "Alert", "Instance")
+}
+
+// historyTimelineRow renders a single event row to `width` terminal cells.
+// Only a viewport should call this; layout is already computed in `event`.
+func historyTimelineRow(event historyEvent, incident alerthistory.Incident, width int, dated, selected bool) string {
+	c := historyTimelineColumns(width, dated)
+	state := historyEventState(event, incident)
+	if c.state < len("ALREADY FIRING") && event.kind == historyEventAlreadyFiring {
+		state = "<FIRING"
+	}
+	if !selected {
+		state = historyEventStyle(event, incident).Render(state)
+	}
+	row := c.row(renderHistoryGraph(event, c.graph), event.At.UTC().Format(c.format), state,
+		alertValue(ui.Plain(incident.Labels["alertname"])), alertValue(ui.Plain(incident.Labels["instance"])))
+	if selected {
+		return selectedRowStyle.Render(row)
+	}
+	return row
+}
+
+type timelineColumns struct {
+	width, graph, state, alert, instance int
+	format                               string
+}
+
+func historyTimelineColumns(width int, dated bool) timelineColumns {
+	c := timelineColumns{width: max(0, width), graph: min(historyGraphWidth, max(2, width/12*2)), format: historyTimeFormat}
+	if dated {
+		c.format = historyDatedTimeFormat
+		if width < 50 {
+			c.format = historyCompactTime
+		}
+	}
+	remaining := width - c.graph - len(c.format) - 2
+	c.state = min(20, max(7, remaining/3))
+	c.alert = max(1, remaining-c.state)
+	if c.alert >= 22 {
+		c.instance = c.alert / 3
+		c.alert -= 1 + c.instance
+	}
+	return c
+}
+
+func (c timelineColumns) row(graph, stamp, state, alert, instance string) string {
+	row := timelineColumn(graph, c.graph) + timelineColumn(stamp, len(c.format)) + " " +
+		timelineColumn(state, c.state) + " " + timelineColumn(alert, c.alert)
+	if c.instance > 0 {
+		row += " " + timelineColumn(instance, c.instance)
+	}
+	return timelineColumn(row, c.width)
+}
+
+func timelineColumn(text string, width int) string {
+	if width == 0 {
+		return ""
+	}
+	text = ansi.Truncate(text, width, "…")
+	return text + strings.Repeat(" ", width-ansi.StringWidth(text))
+}
+
+func historyEventStyle(event historyEvent, incident alerthistory.Incident) lipgloss.Style {
+	switch event.kind {
+	case historyEventPending:
+		return detailWarning
+	case historyEventFiring, historyEventAlreadyFiring:
+		if tint := alertSeverityTint(incident.Labels["severity"]); tint != nil {
+			return lipgloss.NewStyle().Foreground(tint)
+		}
+		return detailWarning
+	case historyEventResolved:
+		return detailSuccess
+	default:
+		return detailMissing
+	}
+}
+
+// historyEventState renders the readable state column for an event, including
+// duration presentation owned by the timeline. FIRING duration is measured
+// from the firing transition (not pending); started-before-range / unknown
+// start marks the duration as a lower bound (≥). Recovered incidents show OK.
+func historyEventState(event historyEvent, incident alerthistory.Incident) string {
+	switch event.kind {
+	case historyEventPending:
+		if incident.StartBeforeRange(true) {
+			return "<PENDING"
+		}
+		return "PENDING"
+	case historyEventFiring:
+		if incident.StartUncertain(false) {
+			return "?FIRING"
+		}
+		return "FIRING"
+	case historyEventAlreadyFiring:
+		return "ALREADY FIRING"
+	case historyEventUnknownEnd:
+		return "UNKNOWN"
+	case historyEventResolved:
+		if dur := historyEndDuration(incident, event.At); dur != "" {
+			return "OK · " + dur
+		}
+		return "OK"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+// historyEndDuration formats the incident's active duration at end time.
+func historyEndDuration(incident alerthistory.Incident, endAt time.Time) string {
+	start := incident.Start(false)
+	if start.IsZero() || !endAt.After(start) {
+		return ""
+	}
+	dur := alertDuration(start, endAt)
+	if incident.StartBeforeRange(false) || incident.StartUncertain(false) {
+		return "≥" + dur
+	}
+	return dur
+}
+
+// renderHistoryGraph collapses lanes beyond the terminal's graph budget into
+// the last column. A resize changes presentation but leaves lane assignments
+// and the event selected by the viewport intact.
+func renderHistoryGraph(event historyEvent, width int) string {
+	parts := make([]string, width/historyGraphCellWidth)
+	for i := range parts {
+		parts[i] = "  "
+	}
+	last := len(parts) - 1
+	overflow := event.overflowThrough
+	for _, lane := range event.through {
+		if lane < last {
+			parts[lane] = laneStyle(lane).Render(historyNodeThrough) + " "
+		} else {
+			overflow = true
+		}
+	}
+	if overflow {
+		parts[last] = laneStyle(historyOverflowLane).Render("┊") + " "
+	}
+	if event.lane < last {
+		parts[event.lane] = laneStyle(event.lane).Render(event.kind.glyph()) + " "
+	} else {
+		parts[last] = laneStyle(historyOverflowLane).Render(historyNodeOverflow) + " "
+	}
+	return strings.Join(parts, "")
+}
+
+// laneStyle returns a stable theme-compatible color for a graph lane.
+func laneStyle(lane int) lipgloss.Style {
+	if lane == historyOverflowLane {
+		return detailMissing
+	}
+	return lipgloss.NewStyle().Foreground(lipgloss.Color(graph.Color(lane)))
+}

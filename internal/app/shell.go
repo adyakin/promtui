@@ -68,6 +68,21 @@ func (m *Model) shellKey(key tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 		return m.alertSourceKey(key.String()), true
 	}
+	if m.historyNavigation.picker != nil {
+		if key.Keystroke() == "ctrl+q" {
+			return m.act("quit", "", 0), true
+		}
+		return m.historicalNavigationKey(key.String()), true
+	}
+	if h := &m.alertHistory; m.activeTab == alertsTab && h.mode != alertModeCurrent &&
+		!m.pickingConnection && (h.rangeOpen || h.detailsOpen || h.help) {
+		switch key.Keystroke() {
+		case "ctrl+q", "ctrl+c":
+			// Global cancellation and quit remain available.
+		default:
+			return m.alertHistoryKey(key), true
+		}
+	}
 	if m.activeTab == routingTab && m.routing.dialog != routingNoDialog && !m.pickingConnection {
 		return m.routingModalKey(key.String()), true
 	}
@@ -91,6 +106,11 @@ func (m *Model) shellKey(key tea.KeyPressMsg) (tea.Cmd, bool) {
 	}
 	switch key.String() {
 	case "ctrl+c":
+		if m.historyNavigation.cancel != nil {
+			m.cancelHistoricalAlertNavigation()
+			m.historyNavigation.status = "Rule lookup cancelled"
+			return nil, true
+		}
 		if m.alertNavigation.cancel != nil {
 			m.cancelAlertNavigation()
 			m.alerts.detailStatus = "Alert navigation cancelled"
@@ -115,6 +135,18 @@ func (m *Model) shellKey(key tea.KeyPressMsg) (tea.Cmd, bool) {
 			m.targets.stop(errTargetsCancelled)
 			m.targets.lastDone = time.Now()
 			return m.scheduleTargetsTick(m.targets.lastDone), true
+		}
+		if m.activeTab == alertsTab && m.alertHistory.mode != alertModeCurrent {
+			// cancel in-flight historical navigation + history request
+			m.cancelHistoricalAlertNavigation()
+			if m.alertHistory.cancel != nil {
+				m.alertHistory.stop()
+				m.alertHistory.err = context.Canceled
+				return nil, true
+			}
+			if h := &m.alertHistory; h.detailsOpen || h.rangeOpen || h.help {
+				return m.alertHistoryKey(tea.KeyPressMsg{Code: tea.KeyEscape}), true
+			}
 		}
 		if m.activeTab == alertsTab && m.alerts.cancel != nil {
 			m.alerts.stop()
@@ -148,6 +180,9 @@ func (m *Model) switchTab(next tabID) tea.Cmd {
 	if next == m.activeTab {
 		return nil
 	}
+	// tab switch: cancel in-flight historical navigation + history request
+	m.cancelHistoricalAlertNavigation()
+	m.alertHistory.stop()
 	m.mouse.last = mouseClick{}
 	m.showURLFeedback = false
 	m.paneTimer.stop()
@@ -186,7 +221,7 @@ func (m *Model) textInputFocused() bool {
 		return m.silences.search.Focused()
 	}
 	if m.activeTab == alertsTab {
-		return m.alerts.input.Focused()
+		return m.alerts.input.Focused() || m.alertHistory.input.Focused()
 	}
 	if m.activeTab == targetsTab {
 		return m.targets.input.Focused()
@@ -222,6 +257,9 @@ func (m *Model) footer() string {
 		return m.promQLFooter()
 	}
 	if m.activeTab == alertsTab {
+		if m.historyNavigation.picker != nil {
+			return m.formatFooter([]string{"↑↓ Select", "Enter Choose rule"}, "Esc Back", "   ")
+		}
 		return m.alertsFooter()
 	}
 	if m.activeTab == routingTab {
@@ -347,6 +385,9 @@ func (m *Model) renderWorkspace() (string, *tea.Cursor) {
 	}
 	if m.activeTab == alertsTab {
 		screen, cursor := m.alertsScreen(time.Now())
+		if m.historyNavigation.picker != nil && !m.pickingConnection {
+			return lipgloss.NewCompositor(lipgloss.NewLayer(screen), m.historicalNavigationLayer()).Render(), nil
+		}
 		if m.alerts.saved.mode != alertSavedClosed && !m.pickingConnection {
 			layer, caret := m.alertSavedLayer()
 			return lipgloss.NewCompositor(lipgloss.NewLayer(screen), layer).Render(), caret
