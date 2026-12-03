@@ -18,7 +18,7 @@ func TestRuleSources(t *testing.T) {
 		{name: "empty", extra: "    vmalert: []\n", err: "nonempty list"},
 		{name: "null", extra: "    vmalert: null\n", err: "nonempty list"},
 		{name: "duplicate", extra: "    vmalert: [{name: east, url: https://east}, {name: ' east ', url: https://west}]\n", err: "duplicate"},
-		{name: "missing-name", extra: "    vmalert: [{url: https://east}]\n", err: "missing"},
+		{name: "missing-name", extra: "    vmalert: [{url: https://east}]\n", want: []RuleSource{{URL: "https://east"}}},
 		{name: "missing-url", extra: "    vmalert: [{name: east}]\n", err: "HTTP(S) base URL"},
 		{name: "bad-url", extra: "    vmalert: [{name: east, url: 'https://alice:secret@east/path?token=secret'}]\n", err: "HTTP(S) base URL"},
 	} {

@@ -123,7 +123,7 @@ func yamlSources(node yaml.Node, keyName, role string) ([]EndpointSource, error)
 		node = *node.Alias
 	}
 	if node.Kind != yaml.SequenceNode || len(node.Content) == 0 {
-		return nil, fmt.Errorf("line %d: %s must be a nonempty list of named sources", node.Line, keyName)
+		return nil, fmt.Errorf("line %d: %s must be a nonempty list of sources", node.Line, keyName)
 	}
 	for _, source := range node.Content {
 		if source.Kind == yaml.AliasNode {

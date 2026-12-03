@@ -20,6 +20,9 @@ import (
 
 func (m *Model) alertsFooter() string {
 	a := &m.alerts
+	if m.alertNavigation.picker != nil {
+		return m.formatFooter([]string{"↑↓ Select", "Enter Confirm"}, "Esc Cancel", "   ")
+	}
 	if a.saved.mode != alertSavedClosed {
 		return m.alertSavedFooter()
 	}
@@ -44,6 +47,9 @@ func (m *Model) alertsFooter() string {
 		}
 		if webLink(a.detail.GeneratorURL) {
 			hints = append([]string{"u Copy URL"}, hints...)
+		}
+		if m.alertNavigation.cancel != nil {
+			hints = append([]string{"Ctrl+C Cancel"}, hints...)
 		}
 	case a.dialog == alertRelated:
 		hints, back = []string{"Enter Open", "↑↓ Select", "? Help"}, "Esc Back"
@@ -210,7 +216,11 @@ func (m *Model) alertsScreen(now time.Time) (string, *tea.Cursor) {
 	base := strings.Join([]string{m.header(alertsTab), frame(heading, meta, body, m.width, a.saved.mode == alertSavedClosed),
 		lipgloss.NewStyle().Width(m.width).Render(ansi.Truncate(" "+status, m.width, "…")), m.footer()}, "\n")
 	if (a.help || a.dialog != alertNoDialog) && m.silences.editor == nil {
-		return lipgloss.NewCompositor(lipgloss.NewLayer(base), m.alertDialogLayer(now)).Render(), nil
+		layers := []*lipgloss.Layer{lipgloss.NewLayer(base), m.alertDialogLayer(now)}
+		if m.alertNavigation.picker != nil {
+			layers = append(layers, m.alertSourceLayer())
+		}
+		return lipgloss.NewCompositor(layers...).Render(), nil
 	}
 	return base, cursor
 }
@@ -382,6 +392,7 @@ func (m *Model) alertDialog(now time.Time) (name string, rows []string, width, r
 		switch a.dialog {
 		case alertDetails:
 			lines = []string{"↑ / ↓ and PgUp / PgDn: scroll details", "p: run a scoped historical graph", "P: open the original expression without running", "r: find the generating rule", "y: copy all labels", "Esc or ?: return to details"}
+			lines = append(lines, "Ctrl+C: cancel alert navigation in progress")
 			if webLink(a.detail.GeneratorURL) {
 				lines = append(lines, "u: copy the generator URL")
 			}
@@ -409,6 +420,9 @@ func (m *Model) alertDialog(now time.Time) (name string, rows []string, width, r
 		}
 	case a.dialog == alertDetails:
 		rows = a.wrappedAlertDetails(now, width)
+		if a.detailStatus != "" {
+			rows = appendAlertDialogRows(append([]string(nil), rows...), []string{"", a.detailStatus}, width)
+		}
 		return "Alert details", rows, width, min(len(rows), rowLimit)
 	case a.dialog == alertRelated:
 		return "Related alerts", nil, width, m.alertRelatedRoom()

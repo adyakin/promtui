@@ -179,10 +179,10 @@ func resolveConfig(dir string, s settings, insecure bool, raw []rawConnection, v
 		if conn.AlertmanagerURL != "" && !validBaseURL(conn.AlertmanagerURL) {
 			return c, fmt.Errorf("connection %q: alertmanager_url must be an HTTP(S) base URL without credentials, query or fragment", conn.Name)
 		}
-		if err := validateSources(conn.Targets, "target"); err != nil {
+		if err := validateSources(conn.Targets, "target", true); err != nil {
 			return c, fmt.Errorf("connection %q: %w", conn.Name, err)
 		}
-		if err := validateSources(conn.VMAlert, "vmalert"); err != nil {
+		if err := validateSources(conn.VMAlert, "vmalert", false); err != nil {
 			return c, fmt.Errorf("connection %q: %w", conn.Name, err)
 		}
 		if name := conn.AlertDefaultView; name != "" {
@@ -227,18 +227,20 @@ func resolveConfig(dir string, s settings, insecure bool, raw []rawConnection, v
 	return c, nil
 }
 
-func validateSources(sources []EndpointSource, role string) error {
+func validateSources(sources []EndpointSource, role string, requireName bool) error {
 	names := make(map[string]bool, len(sources))
 	for i := range sources {
 		source := &sources[i]
 		source.Name = strings.TrimSpace(source.Name)
-		if source.Name == "" || names[source.Name] {
+		if (source.Name == "" && requireName) || names[source.Name] {
 			return fmt.Errorf("missing or duplicate %s source name %q", role, source.Name)
 		}
 		if !validBaseURL(source.URL) {
 			return fmt.Errorf("%s source %q url must be an HTTP(S) base URL without credentials, query or fragment", role, source.Name)
 		}
-		names[source.Name] = true
+		if source.Name != "" {
+			names[source.Name] = true
+		}
 	}
 	return nil
 }

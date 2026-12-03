@@ -74,6 +74,8 @@ overlay with `Esc` before switching if the shortcut isn't available.
 | Search | `↑` / `↓`; `Enter`; `Esc` | Select an available alert-name suggestion; apply search, using the highlighted suggestion if any; cancel. |
 | List, Search, Details, Related Alerts, Help, Status | `Alt+S` | Open or close Alerts status. |
 | Details | `p` / `P` / `r`; `s` | Run a historical graph / load the original expression without running / find the generating rule; draft a silence from the alert labels. |
+| Details, while resolving | `Ctrl+C` | Cancel alert navigation. |
+| Select vmalert source | `↑` / `↓`; `Enter`; `Esc` | Select a matching source; continue the original action; return to Alert Details. |
 | Details | `i`; `y`; `u` | Open related alerts when available; copy labels; copy the generator URL. |
 | Related Alerts | `↑` / `↓` / `PgUp` / `PgDn`; `Enter`; `Esc` | Select; follow a related alert; return to details. |
 | Details, Help, Status | `↑` / `↓` / `PgUp` / `PgDn`; `Esc` | Scroll; close or go back through followed alerts. |

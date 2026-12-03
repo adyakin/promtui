@@ -2,7 +2,6 @@ package app
 
 import (
 	"slices"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -51,7 +50,6 @@ func (m *Model) connectionKey(key string) tea.Cmd {
 
 		m.alerts.stop()
 		m.cancelAlertNavigation()
-		m.alertNavigation.cache.at = time.Time{}
 		requestID := m.alerts.requestID
 		structured := m.alerts.structured
 		m.alerts = newAlertsState(next.Alerts)

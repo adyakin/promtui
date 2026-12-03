@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -17,47 +18,42 @@ const vmAlertFixture = `{
  "expression":"haproxy_backend_active_servers{proxy!=\"stats\"} + haproxy_backend_backup_servers == 0"
 }`
 
-func TestResolveVMAlert(t *testing.T) {
+func TestParseVMAlertRef(t *testing.T) {
 	const ids = "?group_id=2485214638202814937&alert_id=4564276932026302966"
-	bases := []string{"https://example.com/proxy/east", "https://example.com/proxy/west/vmalert/api/v1"}
 	for _, tc := range []struct {
 		url     string
-		source  int
 		wantErr string
 	}{
-		{"https://EXAMPLE.com:443/proxy/east/vmalert/alert" + ids, 0, ""},
-		{"https://example.com/proxy/west/vmalert/alert" + ids, 1, ""},
-		{"https://other.example/proxy/east/vmalert/alert" + ids, -1, "configured"},
-		{"http://example.com/proxy/east/vmalert/alert" + ids, -1, "configured"},
-		{"https://example.com/proxy/eastern/vmalert/alert" + ids, -1, "configured"},
-		{"https://example.com/proxy/east/alert" + ids + "&alert_id=3", -1, "IDs"},
-		{"https://example.com/proxy/east/alert?group_id=abc&alert_id=3", -1, "IDs"},
+		{"https://EXAMPLE.com:443/proxy/east/vmalert/alert" + ids, ""},
+		{"http://deb:6403/vmalert/alert" + ids, ""},
+		{"https://example.com/proxy/east/alert" + ids + "&alert_id=3", "IDs"},
+		{"https://example.com/proxy/east/alert?group_id=abc&alert_id=3", "IDs"},
 	} {
-		ref, got, err := ResolveVMAlert(tc.url, bases)
-		if got != tc.source || (tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr))) ||
+		ref, err := ParseVMAlertRef(tc.url)
+		if (tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr))) ||
 			(tc.wantErr == "" && (err != nil || ref != (VMAlertRef{"2485214638202814937", "4564276932026302966"}))) {
-			t.Fatalf("%s: %v %d %v", tc.url, ref, got, err)
+			t.Fatalf("%s: %v %v", tc.url, ref, err)
 		}
-	}
-	_, _, err := ResolveVMAlert("https://example.com/proxy/east/alert"+ids, append(bases, bases[0]))
-	if err == nil || !strings.Contains(err.Error(), "Ambiguous") {
-		t.Fatalf("duplicate sources: %v", err)
 	}
 }
 
 func TestVMAlertAPI(t *testing.T) {
 	ref := VMAlertRef{"2485214638202814937", "4564276932026302966"}
 	for _, tc := range []struct {
-		name, body, wantErr string
-		code                int
+		name, body string
+		wantErr    error
+		code       int
 	}{
-		{"production fixture", vmAlertFixture, "", 200},
-		{"missing fields", `{}`, "IDs", 200},
-		{"numeric id", strings.Replace(vmAlertFixture, `"4564276932026302966"`, `4564276932026302966`, 1), "Invalid", 200},
-		{"mismatched id", strings.Replace(vmAlertFixture, `"4564276932026302966"`, `"1"`, 1), "mismatched", 200},
-		{"invalid time", strings.Replace(vmAlertFixture, `"2026-11-24T07:20:00+03:00"`, `"yesterday"`, 1), "Invalid", 200},
-		{"resolved", "", "no longer available", 404},
-		{"redirect refused", "", "HTTP 302", 302},
+		{"production fixture", vmAlertFixture, nil, 200},
+		{"missing fields", `{}`, ErrVMAlertResponse, 200},
+		{"numeric id", strings.Replace(vmAlertFixture, `"4564276932026302966"`, `4564276932026302966`, 1), ErrVMAlertResponse, 200},
+		{"mismatched id", strings.Replace(vmAlertFixture, `"4564276932026302966"`, `"1"`, 1), ErrVMAlertResponse, 200},
+		{"mismatched group", strings.Replace(vmAlertFixture, `"2485214638202814937"`, `"1"`, 1), ErrVMAlertResponse, 200},
+		{"invalid time", strings.Replace(vmAlertFixture, `"2026-11-24T07:20:00+03:00"`, `"yesterday"`, 1), ErrVMAlertResponse, 200},
+		{"resolved", `{"error":"can't find alert","errorType":404}`, ErrVMAlertNotFound, 404},
+		{"redirect refused", "", ErrVMAlertResponse, 302},
+		{"authentication", "", ErrVMAlertAuth, 401},
+		{"source down", "", ErrVMAlertUnavailable, 503},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -72,8 +68,8 @@ func TestVMAlertAPI(t *testing.T) {
 			defer srv.Close()
 			c := Client{Base: srv.URL + "/proxy/vmalert/api/v1", HTTP: srv.Client()}
 			got, err := c.VMAlert(context.Background(), ref)
-			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
 					t.Fatalf("got %v, want %s", err, tc.wantErr)
 				}
 				return
@@ -83,5 +79,23 @@ func TestVMAlertAPI(t *testing.T) {
 				t.Fatalf("got %+v %v", got, err)
 			}
 		})
+	}
+}
+
+func TestVMAlertRequestFailures(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	ref := VMAlertRef{"2", "4"}
+	untrusted := Client{Base: srv.URL, HTTP: &http.Client{}}
+	if _, err := untrusted.VMAlert(context.Background(), ref); !errors.Is(err, ErrVMAlertAuth) {
+		t.Fatalf("untrusted TLS error: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	trusted := Client{Base: srv.URL, HTTP: srv.Client()}
+	if _, err := trusted.VMAlert(ctx, ref); !errors.Is(err, ErrVMAlertTimeout) {
+		t.Fatalf("request timeout: %v", err)
 	}
 }

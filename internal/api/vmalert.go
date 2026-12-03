@@ -2,10 +2,13 @@ package api
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -15,6 +18,7 @@ import (
 
 type VMAlert struct {
 	ID         string
+	Name       string
 	RuleID     string `json:"rule_id"`
 	GroupID    string `json:"group_id"`
 	Expression string
@@ -26,63 +30,22 @@ type VMAlertRef struct {
 	GroupID, AlertID string
 }
 
-// ResolveVMAlert matches the generator route to configured API bases. The
-// caller must use the returned index, not the generator origin, for requests.
-func ResolveVMAlert(raw string, bases []string) (VMAlertRef, int, error) {
+// ParseVMAlertRef extracts IDs without using the generator URL as a destination.
+func ParseVMAlertRef(raw string) (VMAlertRef, error) {
 	u, err := url.Parse(raw)
 	if err != nil || !httpOrigin(u) || !strings.HasSuffix(u.Path, "/alert") {
-		return VMAlertRef{}, -1, errors.New("Invalid vmalert generator URL")
+		return VMAlertRef{}, errors.New("Invalid vmalert generator URL")
 	}
 	values, err := url.ParseQuery(u.RawQuery)
 	group, alert := values["group_id"], values["alert_id"]
 	if err != nil || len(group) != 1 || len(alert) != 1 || !vmID(group[0]) || !vmID(alert[0]) {
-		return VMAlertRef{}, -1, errors.New("Invalid vmalert generator IDs")
+		return VMAlertRef{}, errors.New("Invalid vmalert generator IDs")
 	}
-	ref := VMAlertRef{GroupID: group[0], AlertID: alert[0]}
-	path := strings.TrimSuffix(u.EscapedPath(), "/alert")
-	best, rank, ambiguous := -1, 0, false
-	for i, base := range bases {
-		b, err := url.Parse(base)
-		if err != nil || !httpOrigin(b) || u.Scheme != b.Scheme ||
-			!strings.EqualFold(u.Hostname(), b.Hostname()) || originPort(u) != originPort(b) {
-			continue
-		}
-		prefix := strings.TrimSuffix(strings.TrimRight(b.EscapedPath(), "/"), "/api/v1")
-		score := 0
-		switch {
-		case path == prefix:
-			score = 2
-		case path == prefix+"/vmalert":
-			// vmalert serves both API routes, with and without /vmalert.
-			score = 1
-		}
-		if score > rank {
-			best, rank, ambiguous = i, score, false
-		} else if score > 0 && score == rank {
-			ambiguous = true
-		}
-	}
-	switch {
-	case ambiguous:
-		return ref, -1, errors.New("Ambiguous configured vmalert source")
-	case best < 0:
-		return ref, -1, errors.New("Generator does not match a configured vmalert source")
-	}
-	return ref, best, nil
+	return VMAlertRef{GroupID: group[0], AlertID: alert[0]}, nil
 }
 
 func httpOrigin(u *url.URL) bool {
 	return u != nil && u.Hostname() != "" && (u.Scheme == "http" || u.Scheme == "https")
-}
-
-func originPort(u *url.URL) string {
-	if p := u.Port(); p != "" {
-		return p
-	}
-	if u.Scheme == "https" {
-		return "443"
-	}
-	return "80"
 }
 
 func vmID(s string) bool {
@@ -90,13 +53,21 @@ func vmID(s string) bool {
 	return err == nil
 }
 
+var (
+	ErrVMAlertNotFound    = errors.New("alert not found")
+	ErrVMAlertUnavailable = errors.New("source unavailable")
+	ErrVMAlertAuth        = errors.New("authentication or TLS error")
+	ErrVMAlertResponse    = errors.New("invalid API response")
+	ErrVMAlertTimeout     = errors.New("request timed out")
+)
+
 // VMAlert fetches a single alert from vmalert only when requested by a user
 // action. The endpoint returns the alert object directly, not a data envelope.
 func (c Client) VMAlert(ctx context.Context, ref VMAlertRef) (VMAlert, error) {
 	form := url.Values{"group_id": {ref.GroupID}, "alert_id": {ref.AlertID}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base()+"/alert?"+form.Encode(), nil)
 	if err != nil || !httpOrigin(req.URL) {
-		return VMAlert{}, errors.New("Invalid vmalert API URL")
+		return VMAlert{}, fmt.Errorf("%w: invalid vmalert API URL", ErrVMAlertUnavailable)
 	}
 	req.Header.Set("Accept", "application/json")
 	client := *c.HTTP
@@ -104,36 +75,53 @@ func (c Client) VMAlert(ctx context.Context, ref VMAlertRef) (VMAlert, error) {
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	res, err := client.Do(req)
 	if err != nil {
-		return VMAlert{}, vmAlertRequestError(ctx)
+		return VMAlert{}, vmAlertRequestError(err)
 	}
 	defer res.Body.Close()
-	if res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone {
-		return VMAlert{}, errors.New("Alert no longer available in vmalert")
-	}
-	if res.StatusCode/100 != 2 {
-		return VMAlert{}, fmt.Errorf("vmalert Alert API returned HTTP %d", res.StatusCode)
+	switch code := res.StatusCode; {
+	case code == http.StatusNotFound || code == http.StatusGone:
+		return VMAlert{}, ErrVMAlertNotFound
+	case code == http.StatusUnauthorized || code == http.StatusForbidden:
+		return VMAlert{}, fmt.Errorf("%w: HTTP %d", ErrVMAlertAuth, code)
+	case code == http.StatusRequestTimeout || code == http.StatusGatewayTimeout:
+		return VMAlert{}, fmt.Errorf("%w: HTTP %d", ErrVMAlertTimeout, code)
+	case code >= 500:
+		return VMAlert{}, fmt.Errorf("%w: HTTP %d", ErrVMAlertUnavailable, code)
+	case code/100 != 2:
+		return VMAlert{}, fmt.Errorf("%w: HTTP %d", ErrVMAlertResponse, code)
 	}
 	const bound = 256 << 10
 	body, err := io.ReadAll(io.LimitReader(res.Body, bound+1))
 	if err != nil {
-		return VMAlert{}, vmAlertRequestError(ctx)
+		return VMAlert{}, vmAlertRequestError(err)
 	}
 	if len(body) > bound {
-		return VMAlert{}, errors.New("vmalert Alert API response exceeds 256 KiB")
+		return VMAlert{}, fmt.Errorf("%w: vmalert response exceeds 256 KiB", ErrVMAlertResponse)
 	}
 	var out VMAlert
 	if json.Unmarshal(body, &out) != nil {
-		return VMAlert{}, errors.New("Invalid vmalert alert response")
+		return VMAlert{}, fmt.Errorf("%w: malformed vmalert alert", ErrVMAlertResponse)
 	}
 	if out.ID != ref.AlertID || out.GroupID != ref.GroupID || !vmID(out.RuleID) {
-		return VMAlert{}, errors.New("Missing or mismatched vmalert alert IDs")
+		return VMAlert{}, fmt.Errorf("%w: missing or mismatched vmalert alert IDs", ErrVMAlertResponse)
 	}
 	return out, nil
 }
 
-func vmAlertRequestError(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("vmalert alert request: %w", err)
+func vmAlertRequestError(err error) error {
+	var netErr net.Error
+	var certErr *tls.CertificateVerificationError
+	var hostnameErr x509.HostnameError
+	var recordErr tls.RecordHeaderError
+	var alertErr tls.AlertError
+	switch {
+	case errors.Is(err, context.Canceled):
+		return context.Canceled
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
+		return ErrVMAlertTimeout
+	case errors.Is(err, http.ErrSchemeMismatch), errors.As(err, &certErr), errors.As(err, &hostnameErr),
+		errors.As(err, &recordErr), errors.As(err, &alertErr):
+		return ErrVMAlertAuth
 	}
-	return errors.New("vmalert Alert API connection failed")
+	return ErrVMAlertUnavailable
 }

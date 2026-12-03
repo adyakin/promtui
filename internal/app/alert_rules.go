@@ -9,8 +9,7 @@ import (
 	"promtui/internal/api"
 )
 
-// matchAlertRules only selects an exact vmalert rule by source and IDs, or
-// by the generator's instance ID when the single-alert API is unavailable.
+// matchAlertRules selects a vmalert rule by ID within the given source.
 // Prometheus has no rule IDs: prefer an active instance over name/expression.
 func matchAlertRules(data *api.Rules, row alertRow, meta api.VMAlert, ref api.VMAlertRef) (exact, candidates []alertRuleMatch) {
 	if data == nil {
