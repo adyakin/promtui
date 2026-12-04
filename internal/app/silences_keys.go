@@ -63,7 +63,7 @@ func (m *Model) openSilenceEditor(source *alertmanager.Silence, labels map[strin
 	if m.opt.Connection.AlertmanagerURL == "" {
 		return nil
 	}
-	s.editor = newSilenceDraft(m.opt.SilenceCreator, source, labels, fromAlert, time.Now())
+	s.editor = newSilenceDraft(m.opt.SilenceCreator, source, labels, fromAlert, time.Now(), m.opt.Location)
 	s.notice = ""
 	m.sizeSilenceInputs()
 	return nil // The first focused control is the Start mode button.

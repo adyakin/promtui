@@ -101,7 +101,7 @@ func (m *Model) rulesKey(msg tea.KeyPressMsg) tea.Cmd {
 	default:
 		key = routingNavKey(key)
 		if s.details {
-			s.detailTop = scrollPaneError(key, s.detailTop, len(rulesDetails(n, layout.detailWidth)), layout.detailRows)
+			s.detailTop = scrollPaneError(key, s.detailTop, len(rulesDetails(n, layout.detailWidth, m.opt.Location)), layout.detailRows)
 		} else if n != nil {
 			index := targetNavigate(key, s.selectedRow(), len(s.visible), layout.listRows-1)
 			s.selectNode(s.visible[index])

@@ -6,6 +6,7 @@ insecure_skip_verify = false
 # in alert_views.d/*.yaml beside this file also work with TOML.
 
 [general]
+timezone = "local" # Or "UTC" or an IANA zone, e.g. "Europe/Moscow".
 default_connection = "local"
 history_limit = 1000
 

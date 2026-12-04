@@ -12,7 +12,7 @@ import (
 )
 
 func historyTimelineRow(event historyEvent, incident alerthistory.Incident, width int, dated, selected bool) string {
-	return historyTimelineColumns(width, dated, nil).eventRow(event, incident, historyRowFocus{selected: selected, lane: -1})
+	return historyTimelineColumns(width, dated, nil, time.UTC).eventRow(event, incident, historyRowFocus{selected: selected, lane: -1})
 }
 
 func TestHistoryTimelineLaneReuse(t *testing.T) {
@@ -108,7 +108,7 @@ func TestHistoryTimelineBoundsGraphAtEveryWidth(t *testing.T) {
 		t.Fatalf("bounded graph lost events or did not overflow (%d)", len(events))
 	}
 	for _, width := range []int{1, 24, 42, 80, 120} {
-		if n := ansi.StringWidth(historyTimelineColumns(width, false, nil).header()); n != width {
+		if n := ansi.StringWidth(historyTimelineColumns(width, false, nil, time.UTC).header()); n != width {
 			t.Errorf("header width = %d, want %d", n, width)
 		}
 		for _, event := range events {

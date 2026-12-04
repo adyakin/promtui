@@ -65,7 +65,10 @@ default layout. Filtering still searches the full historical label set.
 ## Range, pending, and search
 
 Press `t` to choose **1h**, **4h**, **8h**, **12h**, **24h**, **48h**, or **7d**.
-Choose **Custom** to enter a fixed start and end in UTC. History and Incidents
+Choose **Custom** to enter a fixed start and end in the
+[configured time zone](configuration.md#time-zone). RFC3339 values with explicit
+offsets also work, including during a repeated hour at a daylight-saving transition.
+History and Incidents
 share the range and the loaded data; `v` switches between them. Pressing `R`
 advances a relative range to the present and keeps a fixed range unchanged.
 The Current view keeps its own search and

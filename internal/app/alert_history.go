@@ -211,9 +211,9 @@ func (h *alertHistoryState) bounds(now time.Time) (start, end time.Time) {
 	return start, end
 }
 
-func (h *alertHistoryState) dated() bool {
+func (h *alertHistoryState) dated(loc *time.Location) bool {
 	start, end := h.rangeStartEnd()
-	return start.UTC().Format("2006-01-02") != end.UTC().Format("2006-01-02")
+	return start.In(loc).Format(time.DateOnly) != end.In(loc).Format(time.DateOnly)
 }
 
 // rangeStartEnd returns concrete bounds for navigation (prefer loaded dataset).

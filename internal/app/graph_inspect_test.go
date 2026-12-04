@@ -43,7 +43,7 @@ func TestInspectionValue(t *testing.T) {
 }
 
 func TestGraphMouseInspection(t *testing.T) {
-	m := New(Options{Graphics: true, Mouse: true}, nil)
+	m := New(Options{Graphics: true, Mouse: true, Location: time.UTC}, nil)
 	start := time.Unix(100, 0)
 	r := query.Result{Start: start, End: start.Add(2 * time.Second), Step: time.Second}
 	for _, name := range []string{"visible", "hidden", "gap", "filtered"} {

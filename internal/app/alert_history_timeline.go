@@ -238,7 +238,7 @@ func (c timelineColumns) eventRow(event historyEvent, incident alerthistory.Inci
 			fields.WriteString(alertColumn(historyCellValue(col.Column, value), col.width))
 		}
 	}
-	row := c.row(renderHistoryGraph(event, c.graph, f), event.At.UTC().Format(c.format), state, fields.String())
+	row := c.row(renderHistoryGraph(event, c.graph, f), event.At.In(c.location).Format(c.format), state, fields.String())
 	if f.selected {
 		return emphasisHistoryRow(row, selectedRowStyle)
 	}
@@ -259,10 +259,11 @@ type timelineColumns struct {
 	width, graph, state int
 	format              string
 	fields              []alertTableColumn
+	location            *time.Location
 }
 
-func historyTimelineColumns(width int, dated bool, fields []config.Column) timelineColumns {
-	c := timelineColumns{width: max(0, width), graph: min(historyGraphWidth, max(2, width/12*2)), format: historyTimeFormat}
+func historyTimelineColumns(width int, dated bool, fields []config.Column, loc *time.Location) timelineColumns {
+	c := timelineColumns{width: max(0, width), graph: min(historyGraphWidth, max(2, width/12*2)), format: historyTimeFormat, location: loc}
 	if dated {
 		c.format = historyDatedTimeFormat
 		if width < 50 {

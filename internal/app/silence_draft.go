@@ -56,6 +56,13 @@ func parseSilenceTime(s string, loc *time.Location) (time.Time, error) {
 	if err != nil || wall.Format(localSilenceTime) != s {
 		return time.Time{}, errors.New("use " + localSilencePlaceholder)
 	}
+	return resolveWallTime(wall, loc)
+}
+
+// resolveWallTime interprets the calendar fields of wall in loc and rejects
+// skipped or repeated local times at clock changes.
+func resolveWallTime(wall time.Time, loc *time.Location) (time.Time, error) {
+	wall = wall.UTC()
 	// Probe all zone intervals around the wall clock date, not merely the
 	// offset chosen by ParseInLocation (which cannot detect a repeated time).
 	var result time.Time
@@ -67,7 +74,9 @@ func parseSilenceTime(s string, loc *time.Location) (time.Time, error) {
 		if !offsets[offset] {
 			offsets[offset] = true
 			candidate := wall.Add(-time.Duration(offset) * time.Second).In(loc)
-			if candidate.Format(localSilenceTime) == s {
+			// Compare the projected wall clock with the input calendar fields.
+			_, actualOffset := candidate.Zone()
+			if actualOffset == offset {
 				count++
 				result = candidate
 			}
@@ -119,6 +128,7 @@ func newSilenceMatcher(m alertmanager.Matcher) silenceMatcherDraft {
 }
 
 type silenceDraft struct {
+	location          *time.Location
 	original          *alertmanager.Silence
 	fromAlert, copied bool
 	scheduled, until  bool
@@ -133,8 +143,8 @@ type silenceDraft struct {
 	preview           silenceMatches
 }
 
-func newSilenceDraft(creator string, source *alertmanager.Silence, labels map[string]string, fromAlert bool, now time.Time) *silenceDraft {
-	d := &silenceDraft{fromAlert: fromAlert, start: silenceInput("", localSilencePlaceholder), end: silenceInput("", localSilencePlaceholder),
+func newSilenceDraft(creator string, source *alertmanager.Silence, labels map[string]string, fromAlert bool, now time.Time, loc *time.Location) *silenceDraft {
+	d := &silenceDraft{location: loc, fromAlert: fromAlert, start: silenceInput("", localSilencePlaceholder), end: silenceInput("", localSilencePlaceholder),
 		duration: silenceInput("2h", "e.g. 30m, 2h, 7d"), creator: silenceInput(creator, "required"), comment: silenceInput("", "required")}
 	if source != nil {
 		d.creator.SetValue(source.CreatedBy)
@@ -146,8 +156,8 @@ func newSilenceDraft(creator string, source *alertmanager.Silence, labels map[st
 		if source.State(now) != "expired" {
 			d.original = source
 			d.scheduled, d.until = true, true
-			d.start.SetValue(source.StartsAt.Local().Format(localSilenceTime))
-			d.end.SetValue(source.EndsAt.Local().Format(localSilenceTime))
+			d.start.SetValue(source.StartsAt.In(loc).Format(localSilenceTime))
+			d.end.SetValue(source.EndsAt.In(loc).Format(localSilenceTime))
 		} else {
 			d.copied = true
 		}
@@ -220,10 +230,10 @@ func (d *silenceDraft) startTime(now time.Time) (time.Time, error) {
 	if !d.scheduled {
 		return now, nil
 	}
-	if d.original != nil && d.start.Value() == d.original.StartsAt.Local().Format(localSilenceTime) {
+	if d.original != nil && d.start.Value() == d.original.StartsAt.In(d.location).Format(localSilenceTime) {
 		return d.original.StartsAt, nil
 	}
-	t, err := parseSilenceTime(d.start.Value(), time.Local)
+	t, err := parseSilenceTime(d.start.Value(), d.location)
 	if err == nil && !t.After(now) {
 		err = errors.New("choose a future start or select Now")
 	}
@@ -232,10 +242,10 @@ func (d *silenceDraft) startTime(now time.Time) (time.Time, error) {
 
 func (d *silenceDraft) endTime(start time.Time) (time.Time, error) {
 	if d.until {
-		if d.original != nil && d.end.Value() == d.original.EndsAt.Local().Format(localSilenceTime) {
+		if d.original != nil && d.end.Value() == d.original.EndsAt.In(d.location).Format(localSilenceTime) {
 			return d.original.EndsAt, nil
 		}
-		return parseSilenceTime(d.end.Value(), time.Local)
+		return parseSilenceTime(d.end.Value(), d.location)
 	}
 	t, err := parseSilenceDuration(d.duration.Value())
 	if err != nil || t <= 0 {

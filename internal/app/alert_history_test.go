@@ -542,17 +542,17 @@ func TestPendingOnlyState(t *testing.T) {
 // --- range selection ---
 
 func TestParseCustomRange(t *testing.T) {
-	start, end, err := parseCustomRange("2026-12-03 00:00", "2026-12-03 08:00")
+	start, end, err := parseCustomRange("2026-12-03 00:00", "2026-12-03 08:00", time.UTC, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if start.UTC().Format("15:04") != "00:00" || end.UTC().Format("15:04") != "08:00" {
 		t.Fatalf("custom range %v %v", start, end)
 	}
-	if _, _, err := parseCustomRange("2026-12-03 08:00", "2026-12-03 00:00"); err == nil {
+	if _, _, err := parseCustomRange("2026-12-03 08:00", "2026-12-03 00:00", time.UTC, time.Now()); err == nil {
 		t.Fatal("end before start accepted")
 	}
-	if _, _, err := parseCustomRange("garbage", "2026-12-03 08:00"); err == nil {
+	if _, _, err := parseCustomRange("garbage", "2026-12-03 08:00", time.UTC, time.Now()); err == nil {
 		t.Fatal("invalid start accepted")
 	}
 }

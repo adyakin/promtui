@@ -162,7 +162,7 @@ func (m *Model) silencesScreen(now time.Time) (string, *tea.Cursor) {
 	case s.listCancel != nil && status == "":
 		status = "Refreshing silences…"
 	case status == "" && !s.lastOK.IsZero():
-		status = "Updated " + s.lastOK.UTC().Format("15:04:05") + " UTC"
+		status = "Updated " + s.lastOK.In(m.opt.Location).Format("15:04:05 MST")
 	}
 	if s.includeExpired && !s.lastOK.IsZero() {
 		status = "Including expired · " + status
@@ -289,7 +289,7 @@ func (m *Model) silenceDialogText(now time.Time) (name string, lines []string) {
 			return "Silence details", []string{"Loading silence details…", "ID: " + row.ID}
 		}
 		lines = []string{"ID: " + row.ID, "Status: " + silenceStateLabel(*row, now), "Creator: " + row.CreatedBy,
-			"Comment: " + row.Comment, "Start: " + alertTime(row.StartsAt), "End: " + alertTime(row.EndsAt)}
+			"Comment: " + row.Comment, "Start: " + alertTime(row.StartsAt, m.opt.Location), "End: " + alertTime(row.EndsAt, m.opt.Location)}
 		if row.State(now) != "expired" {
 			lines = append(lines, "Remaining: "+alertDuration(now, row.EndsAt))
 		}
@@ -572,10 +572,10 @@ func (m *Model) silenceEditorLayer(now time.Time) (*lipgloss.Layer, *tea.Cursor)
 	if g.width < 32 {
 		zoneFormat = "-07:00"
 	}
-	zone := "Local: " + zoneAt.Local().Format(zoneFormat)
+	zone := "Time zone: " + zoneAt.In(d.location).Format(zoneFormat)
 	if d.until {
-		if end, err := d.endTime(zoneAt); err == nil && end.Local().Format("-07:00") != zoneAt.Local().Format("-07:00") {
-			zone += " → " + end.Local().Format(zoneFormat)
+		if end, err := d.endTime(zoneAt); err == nil && end.In(d.location).Format("-07:00") != zoneAt.In(d.location).Format("-07:00") {
+			zone += " → " + end.In(d.location).Format(zoneFormat)
 		}
 	}
 	preview := "Ctrl+P preview"

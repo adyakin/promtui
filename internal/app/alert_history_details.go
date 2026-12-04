@@ -114,7 +114,7 @@ func (m *Model) alertHistoryDetailsRows(width int) []string {
 	h := &m.alertHistory
 	inc := h.details
 	start, end := h.rangeStartEnd()
-	dated := start.UTC().Format("2006-01-02") != end.UTC().Format("2006-01-02")
+	loc := m.opt.Location
 	showPending := h.showPending
 
 	var lines []string
@@ -125,12 +125,12 @@ func (m *Model) alertHistoryDetailsRows(width int) []string {
 	add(detailField("Alert", ": ", alertValue(inc.Labels["alertname"]), true))
 	add(detailField("Severity", ": ", alertValue(inc.Labels["severity"]), true))
 	add(detailField("Current historical incident state", ": ", incidentStateLabel(inc, showPending), true))
-	add(detailField("Pending start time", ": ", historyTime(inc.PendingAt, dated), false))
-	add(detailField("Firing start time", ": ", historyTime(inc.FiringAt, dated), false))
+	add(detailField("Pending start time", ": ", alertTime(inc.PendingAt, loc), false))
+	add(detailField("Firing start time", ": ", alertTime(inc.FiringAt, loc), false))
 	if inc.UnknownEnd {
-		add(detailField("First uncertain observation", ": ", historyTime(inc.EndAt, dated), false))
+		add(detailField("First uncertain observation", ": ", alertTime(inc.EndAt, loc), false))
 	} else {
-		add(detailField("Recovery time", ": ", historyTime(inc.EndAt, dated), false))
+		add(detailField("Recovery time", ": ", alertTime(inc.EndAt, loc), false))
 	}
 	add(detailField("Pending duration", ": ", formatPendingDuration(inc, end, showPending), false))
 	add(detailField("Firing duration", ": ", formatFiringDuration(inc, end), false))
@@ -164,8 +164,8 @@ func (m *Model) alertHistoryDetailsRows(width int) []string {
 	add("")
 	add(title.Render("Historical context"))
 	add(detailField("Selected historical range", ": ", m.historyRangeSpan(), false))
-	add(detailField("Range start", ": ", alertTime(start), false))
-	add(detailField("Range end", ": ", alertTime(end), false))
+	add(detailField("Range start", ": ", alertTime(start, loc), false))
+	add(detailField("Range end", ": ", alertTime(end, loc), false))
 	add(detailField("Reconstruction resolution", ": ", resolutionText(h.datasetStep()), false))
 	if h.dataset != nil {
 		add(detailField("Dataset availability", ": ", availabilityText(h.dataset.Availability), false))

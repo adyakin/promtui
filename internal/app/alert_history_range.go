@@ -76,12 +76,13 @@ func (m *Model) alertHistoryRangeKey(key string) tea.Cmd {
 			h.customMode = true
 			h.customFocus = 0
 			h.customErr = ""
-			now := time.Now().UTC()
-			h.customEnd = now.Format("2006-01-02 15:04")
-			h.customStart = now.Add(-h.rng.span).Format("2006-01-02 15:04")
+			loc := m.opt.Location
+			start, end := h.bounds(time.Now())
+			h.customStart = start.In(loc).Format(time.RFC3339)
+			h.customEnd = end.In(loc).Format(time.RFC3339)
 			if h.rng.kind == historyRangeAbsolute {
-				h.customStart = h.rng.start.UTC().Format("2006-01-02 15:04")
-				h.customEnd = h.rng.end.UTC().Format("2006-01-02 15:04")
+				h.customStart = start.In(loc).Format(time.RFC3339Nano)
+				h.customEnd = end.In(loc).Format(time.RFC3339Nano)
 			}
 			return nil
 		}
@@ -105,7 +106,7 @@ func (m *Model) alertHistoryRangeCustomKey(key string) tea.Cmd {
 	case "tab", "shift+tab", "down", "up":
 		h.customFocus = 1 - h.customFocus
 	case "enter":
-		start, end, err := parseCustomRange(h.customStart, h.customEnd)
+		start, end, err := parseCustomRange(h.customStart, h.customEnd, m.opt.Location, time.Now())
 		if err != nil {
 			h.customErr = err.Error()
 			return nil
@@ -137,22 +138,19 @@ func trimLastRune(s string) string {
 	return string(r[:len(r)-1])
 }
 
-// custom range time layouts accepted (UTC convention).
 var customRangeLayouts = []string{
 	"2006-01-02 15:04",
 	"2006-01-02 15:04:05",
 	"2006-01-02",
-	time.RFC3339,
-	time.RFC3339Nano,
 	"15:04",
 }
 
-func parseCustomRange(startStr, endStr string) (time.Time, time.Time, error) {
-	start, err := parseHistoryTime(strings.TrimSpace(startStr))
+func parseCustomRange(startStr, endStr string, loc *time.Location, now time.Time) (time.Time, time.Time, error) {
+	start, err := parseHistoryTime(strings.TrimSpace(startStr), loc, now)
 	if err != nil {
 		return time.Time{}, time.Time{}, fmt.Errorf("invalid start: %v", err)
 	}
-	end, err := parseHistoryTime(strings.TrimSpace(endStr))
+	end, err := parseHistoryTime(strings.TrimSpace(endStr), loc, now)
 	if err != nil {
 		return time.Time{}, time.Time{}, fmt.Errorf("invalid end: %v", err)
 	}
@@ -162,18 +160,24 @@ func parseCustomRange(startStr, endStr string) (time.Time, time.Time, error) {
 	return start, end, nil
 }
 
-func parseHistoryTime(s string) (time.Time, error) {
+func parseHistoryTime(s string, loc *time.Location, now time.Time) (time.Time, error) {
 	if s == "" {
 		return time.Time{}, fmt.Errorf("empty time")
 	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t, nil
+	}
 	for _, layout := range customRangeLayouts {
-		if t, err := time.ParseInLocation(layout, s, time.UTC); err == nil {
-			// bare time-of-day → today UTC
+		if t, err := time.Parse(layout, s); err == nil {
 			if layout == "15:04" {
-				now := time.Now().UTC()
+				now := now.In(loc)
 				t = time.Date(now.Year(), now.Month(), now.Day(), t.Hour(), t.Minute(), 0, 0, time.UTC)
 			}
-			return t.UTC(), nil
+			wall, err := resolveWallTime(t, loc)
+			if err != nil {
+				return time.Time{}, fmt.Errorf("%w (or use RFC3339 with an offset)", err)
+			}
+			return wall, nil
 		}
 	}
 	return time.Time{}, fmt.Errorf("unrecognized time %q", s)
@@ -225,8 +229,9 @@ func (m *Model) alertHistoryRangeCustomLayer() *lipgloss.Layer {
 	h := &m.alertHistory
 	width := min(56, m.width-2)
 	lines := []string{
-		dialogSurface.Render("  Start (UTC): " + h.customStart + caret(h.customFocus == 0)),
-		dialogSurface.Render("  End   (UTC): " + h.customEnd + caret(h.customFocus == 1)),
+		dialogSurface.Render("  Start: " + h.customStart + caret(h.customFocus == 0)),
+		dialogSurface.Render("  End:   " + h.customEnd + caret(h.customFocus == 1)),
+		dialogSurface.Render("  Time zone: " + m.opt.Location.String()),
 		dialogSurface.Render("  Formats: 2006-01-02 15:04 · 2006-01-02 · RFC3339 · 15:04"),
 	}
 	if h.customErr != "" {
@@ -269,7 +274,7 @@ func historyHelpLines() []string {
 	return []string{
 		"H: cycle Current → History → Incidents → Current",
 		"v: toggle History / Incidents (no re-query)",
-		"t: historical time range; presets 1h 4h 8h 12h 24h 48h 7d + custom UTC start/end; default 8h",
+		"t: historical time range; presets or custom times in the configured time zone; default 8h",
 		"space: toggle pending visibility (fetch pending lazily once; no repeated queries)",
 		"R: explicit historical refresh (relative range re-anchors to now; absolute retained)",
 		"/: historical search (separate from Current); Enter apply; Esc cancel",

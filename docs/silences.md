@@ -65,10 +65,11 @@ future alerts.
 
 ## Schedule, edit, or expire
 
-Activate the **Start** button to switch from **Now** to a future local date
-and the **End** button to switch from a **Duration** to an absolute local date.
-Enter dates as `YYYY-MM-DD HH:MM`. The editor shows the local timezone or UTC
-offset; ambiguous or nonexistent times during a clock change are rejected.
+Activate the **Start** button to switch from **Now** to a future date
+and the **End** button to switch from a **Duration** to an absolute date.
+Enter dates as `YYYY-MM-DD HH:MM` in the
+[configured time zone](configuration.md#time-zone). The editor shows the
+zone or UTC offset; ambiguous or nonexistent times during a clock change are rejected.
 The **Now** time is resolved at submission. Durations use Go syntax, with
 `d` supported as a fixed 24 hours (for example, `7d`).
 

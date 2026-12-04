@@ -348,11 +348,19 @@ func (m *Model) queryStatus() []string {
 	if m.opt.Ranged {
 		mode = "Range · " + windowLabel(m.opt.Window)
 	}
-	status := mode + " · UTC"
-	if !m.opt.End.IsZero() {
-		return []string{status + " │ " + m.opt.End.UTC().Format("2006-01-02 15:04"), status, mode, "UTC"}
+	at := m.opt.End
+	if at.IsZero() {
+		at = m.chart.result.End
 	}
-	return []string{status, mode, "UTC"}
+	if at.IsZero() {
+		at = time.Now()
+	}
+	zone := at.In(m.opt.Location).Format("MST")
+	status := mode + " · " + zone
+	if !m.opt.End.IsZero() {
+		return []string{status + " │ " + m.opt.End.In(m.opt.Location).Format("2006-01-02 15:04"), status, mode, zone}
+	}
+	return []string{status, mode, zone}
 }
 
 func (m *Model) renderScreen() (string, *tea.Cursor) {

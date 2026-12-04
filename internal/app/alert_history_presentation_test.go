@@ -80,7 +80,7 @@ func TestHistoryCustomColumnsAndSemanticCells(t *testing.T) {
 	inc := alerthistory.Incident{FiringAt: time.Unix(1, 0), Labels: map[string]string{
 		"servicename": "public-api", "instance": "not-displayed", "severity": "critical",
 	}}
-	timeline := historyTimelineColumns(96, false, []config.Column{service})
+	timeline := historyTimelineColumns(96, false, []config.Column{service}, time.UTC)
 	event := historyEvent{kind: historyEventFiring, At: inc.FiringAt}
 	if !strings.Contains(timeline.header(), "Service") ||
 		!strings.Contains(timeline.eventRow(event, inc, historyRowFocus{lane: -1}), "public-api") ||
@@ -91,7 +91,7 @@ func TestHistoryCustomColumnsAndSemanticCells(t *testing.T) {
 		{Field: "state"}, service, {Field: "labels.severity", Title: "Priority"},
 	})
 	for _, selected := range []bool{false, true} {
-		row := incidentRow(inc, cols, 85, false, time.Unix(20, 0), 1, selected, false)
+		row := incidentRow(inc, cols, 85, false, time.Unix(20, 0), 1, selected, false, time.UTC)
 		text := ansi.Strip(row)
 		if !strings.Contains(text, "FIRING AT RANGE END") || !strings.Contains(text, "public-api") || ansi.StringWidth(row) != 85 {
 			t.Fatalf("incorrect incident row: %q", row)
@@ -106,7 +106,7 @@ func TestHistoryCustomColumnsAndSemanticCells(t *testing.T) {
 		}
 	}
 	inc.EndAt = time.Unix(5, 0)
-	row := incidentRow(inc, cols, 85, false, time.Unix(20, 0), 1, false, false)
+	row := incidentRow(inc, cols, 85, false, time.Unix(20, 0), 1, false, false, time.UTC)
 	if !strings.Contains(row, historyTableCell("OK", 2, false, statusGreen)) {
 		t.Fatalf("recovered state is not green: %q", row)
 	}

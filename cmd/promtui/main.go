@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"time"
+	_ "time/tzdata" // IANA zones also work on systems without a zoneinfo database.
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
@@ -63,6 +64,7 @@ func run(args []string, stdout io.Writer) error {
 	}
 	o := app.Options{Connections: cfg.Connections, Timeout: cfg.Query.Timeout, Window: cfg.Query.Range, Step: *step, Limit: cfg.Query.MaxSeries, HistoryPath: *hist, HistoryLimit: cfg.General.History}
 	o.AlertViews = cfg.AlertViews
+	o.Location = cfg.Location
 	o.AlertHistory = cfg.AlertHistory
 	o.StartPane = pane
 	o.AutoRefresh = cfg.AutoRefresh

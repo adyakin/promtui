@@ -24,7 +24,7 @@ func (m *Model) alertHistoryBase() string {
 		parts = append(parts, "Range: "+h.rangeLabel())
 	}
 	if !h.loadedAt.IsZero() {
-		parts = append(parts, "updated "+h.loadedAt.UTC().Format("15:04:05 UTC"))
+		parts = append(parts, "updated "+h.loadedAt.In(m.opt.Location).Format("15:04:05 MST"))
 	}
 	if h.mode == alertModeHistory {
 		parts = append(parts, "H to switch")

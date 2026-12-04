@@ -24,6 +24,7 @@ import (
 )
 
 type Options struct {
+	Location      *time.Location
 	Graphics      bool
 	ProbeGraphics bool
 	ProgramStatus bool
@@ -98,6 +99,9 @@ type promQLState struct {
 }
 
 func New(o Options, entries []history.Entry) *Model {
+	if o.Location == nil {
+		o.Location = time.Local
+	}
 	e := textarea.New()
 	e.Placeholder = "Enter a PromQL expression, e.g. up"
 	e.Prompt = "│ "

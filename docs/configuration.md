@@ -17,6 +17,7 @@ PromTUI never rewrites either file.
 | --- | --- |
 | `general.default_connection` | First connection in file order; use `-connection NAME` to override at startup |
 | `general.history_limit` | `1000`; `0` disables history |
+| `general.timezone` | `local`; display and date entry use the time zone of the machine running PromTUI |
 | `query.timeout` | `30s` |
 | `query.default_range` | `1h` |
 | `query.max_series` | `500` |
@@ -39,6 +40,22 @@ Set `terminal.program_status` to `false` to suppress OSC 7501 reports. The
 setting does not change the in-app status or error messages.
 
 See the [keyboard reference](keybindings.md) for pane and dialog shortcuts.
+
+## Time zone
+
+Set `general.timezone` to `local`, `UTC`, or an IANA name such as
+`Europe/Moscow`. Choose the same zone as your notification client to compare
+timestamps directly. Over SSH, `local` uses the remote machine's time zone.
+
+```yaml
+general:
+  timezone: Europe/Moscow
+```
+
+In TOML, set `timezone = "Europe/Moscow"` under `[general]`. The setting applies
+across connections, including Alert History, PromQL graph axes and hover
+timestamps, and silence scheduling. It does not change the instants sent to
+the backend or the offsets you explicitly supply in RFC3339 timestamps.
 
 ## Alert History
 

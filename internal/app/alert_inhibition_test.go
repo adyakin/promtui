@@ -22,16 +22,16 @@ func TestAlertDetailsWrapCache(t *testing.T) {
 	a := newAlertsState(config.TableView{})
 	a.openAlertDetails(first)
 	a.detailRelations.lines = []string{"Inhibition", strings.Repeat("a long relationship ", 10)}
-	rows := a.wrappedAlertDetails(now, 60)
-	next := a.wrappedAlertDetails(now.Add(time.Second), 60)
+	rows := a.wrappedAlertDetails(now, 60, time.UTC)
+	next := a.wrappedAlertDetails(now.Add(time.Second), 60, time.UTC)
 	if &rows[0] != &next[0] || ansi.Strip(next[a.detailWrap.durationAt]) != "Duration: 1s" {
 		t.Fatal("duration tick should update the duration without rewrapping the details")
 	}
-	if narrower := a.wrappedAlertDetails(now, 24); len(narrower) <= len(next) {
+	if narrower := a.wrappedAlertDetails(now, 24, time.UTC); len(narrower) <= len(next) {
 		t.Fatal("resize did not rewrap the details")
 	}
 	a.openAlertDetails(newAlertRow("test", testAlert("two", "Second", "", "active", now)))
-	if got := a.wrappedAlertDetails(now, 24); ansi.Strip(got[1]) != "Alert: Second" {
+	if got := a.wrappedAlertDetails(now, 24, time.UTC); ansi.Strip(got[1]) != "Alert: Second" {
 		t.Fatalf("new alert reused previous wrapped details: %v", got)
 	}
 }

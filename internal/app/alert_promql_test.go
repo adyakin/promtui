@@ -63,6 +63,7 @@ func addAlertWithGenerator(m *Model, link string) {
 func TestLoadAlertQuery(t *testing.T) {
 	const expression = "  sum(\n  up{job=\"a+b&c=d%26\"}\n) + 2  \n"
 	options := Options{
+		Location:   time.UTC,
 		Connection: config.Connection{Name: "current", URL: "https://current.example.com"},
 		Ranged:     true, Timeout: time.Second, Window: time.Hour, Step: time.Minute,
 		End: time.Unix(42, 0), HistoryLimit: 5,

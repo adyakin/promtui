@@ -40,8 +40,9 @@ func (c Connection) RuleSources() []RuleSource {
 }
 
 type generalSettings struct {
-	Default string `toml:"default_connection" yaml:"default_connection"`
-	History int    `toml:"history_limit" yaml:"history_limit"`
+	Timezone string `toml:"timezone" yaml:"timezone"`
+	Default  string `toml:"default_connection" yaml:"default_connection"`
+	History  int    `toml:"history_limit" yaml:"history_limit"`
 }
 
 type querySettings struct {
@@ -79,6 +80,7 @@ type settings struct {
 
 type Config struct {
 	settings
+	Location    *time.Location
 	Connections []Connection
 	AlertViews  map[string]TableView
 }
@@ -168,13 +170,21 @@ func decode(path string, data []byte) (Config, error) {
 }
 
 func resolveConfig(dir string, s settings, insecure bool, raw []rawConnection, views alertViewRegistry) (Config, error) {
+	location := time.Local
+	if name := strings.TrimSpace(s.General.Timezone); name != "" && !strings.EqualFold(name, "local") {
+		var err error
+		location, err = time.LoadLocation(name)
+		if err != nil {
+			return Config{}, fmt.Errorf("general.timezone %q: %w", name, err)
+		}
+	}
 	if err := views.loadDir(filepath.Join(dir, "alert_views.d")); err != nil {
 		return Config{}, err
 	}
 	if len(raw) == 0 {
 		raw = []rawConnection{{Name: "local", URL: "http://localhost:9090"}}
 	}
-	c := Config{settings: s, AlertViews: views.views}
+	c := Config{settings: s, AlertViews: views.views, Location: location}
 	if c.General.Default == "" {
 		c.General.Default = raw[0].Name
 	}

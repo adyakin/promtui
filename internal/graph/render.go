@@ -109,12 +109,17 @@ func (p Plot) Render(ctx context.Context, w, h int, fontSize float64) ([]byte, B
 	}
 	span := p.End.Sub(p.Start)
 	format := "15:04"
-	if span >= 24*time.Hour {
+	if p.Start.Format(time.DateOnly) != p.End.Format(time.DateOnly) {
 		format = "Jan 02 15:04"
 	} else if span < 2*time.Minute {
 		format = "15:04:05"
 	}
-	tw, _ := d.MeasureString(p.Start.UTC().Format(format))
+	_, startOffset := p.Start.Zone()
+	_, endOffset := p.End.Zone()
+	if startOffset != endOffset {
+		format += " -0700"
+	}
+	tw, _ := d.MeasureString(p.Start.Format(format))
 	nx := max(1, min(6, int((right-left)/(tw+fontSize*2))))
 	for i := 0; i <= nx; i++ {
 		f := float64(i) / float64(nx)
@@ -123,7 +128,7 @@ func (p Plot) Render(ctx context.Context, w, h int, fontSize float64) ([]byte, B
 		d.DrawLine(x, top, x, bottom)
 		d.Stroke()
 		d.SetHexColor("#d7e0e8")
-		d.DrawStringAnchored(p.Start.Add(time.Duration(f*float64(span))).UTC().Format(format), max(tw/2, min(x, float64(w)-tw/2-2)), float64(h)-fontSize/2, .5, 0)
+		d.DrawStringAnchored(p.Start.Add(time.Duration(f*float64(span))).Format(format), max(tw/2, min(x, float64(w)-tw/2-2)), float64(h)-fontSize/2, .5, 0)
 	}
 	for _, s := range p.Lines {
 		d.SetHexColor(Color(s.Index))

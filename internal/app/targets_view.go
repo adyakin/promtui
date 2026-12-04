@@ -326,7 +326,7 @@ func targetDuration(value *float64) string {
 	return d.Round(time.Millisecond).String()
 }
 
-func targetDetailLines(row targetRow) []string {
+func targetDetailLines(row targetRow, loc *time.Location) []string {
 	lines := []string{"Source: " + row.source}
 	if row.health == targetDropped {
 		lines = append(lines, "Dropped target (not scraped)")
@@ -335,7 +335,7 @@ func targetDetailLines(row targetRow) []string {
 	}
 	lines = append(lines, "Job: "+alertValue(row.job), "Instance: "+alertValue(row.instance), "Scrape pool: "+alertValue(row.ScrapePool))
 	if row.health != targetDropped {
-		lines = append(lines, "Scrape URL: "+alertValue(row.ScrapeURL), "Last scrape: "+alertTime(row.lastScrape),
+		lines = append(lines, "Scrape URL: "+alertValue(row.ScrapeURL), "Last scrape: "+alertTime(row.lastScrape, loc),
 			"Last scrape duration: "+targetDuration(row.LastScrapeDuration))
 		for _, field := range []struct{ name, value string }{{"Global URL", row.GlobalURL}, {"Scrape interval", row.ScrapeInterval},
 			{"Scrape timeout", row.ScrapeTimeout}} {
@@ -382,7 +382,7 @@ func (m *Model) targetTextDialog() (name string, rows []string, width, room int)
 		targetDroppedHint + "/active · " + targetRefreshHint + " (auto every 30s)", "Alt+S: show request status",
 		"0–5 Tabs (Alt+0–5 while typing) · c Connections · q Quit"}
 	if a.dialog == targetDetails {
-		name, lines = "Target details", targetDetailLines(a.detail)
+		name, lines = "Target details", targetDetailLines(a.detail, m.opt.Location)
 		inLabels := false
 		for _, line := range lines {
 			if line == "" {
