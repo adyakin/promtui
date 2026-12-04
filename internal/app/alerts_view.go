@@ -67,6 +67,9 @@ func (m *Model) alertsFooter() string {
 			hints = append(hints, m.connectionHint())
 		}
 	default:
+		if len(m.ignoredAlerts.names) > 0 {
+			hints = append(hints, m.ignoredAlertsHint())
+		}
 		hints = append(hints, "H History", "m Matchers", "Ctrl+O Open")
 		if len(m.opt.AlertViews) > 0 {
 			hints = append(hints, "D Default view")
@@ -170,6 +173,11 @@ func (m *Model) alertsScreen(now time.Time) (string, *tea.Cursor) {
 		if ansi.StringWidth(body[0]) > width {
 			body[0] = fmt.Sprintf(" %dT %dA %dS %dI", c.total, c.active, c.silenced, c.inhibited)
 		}
+		ignored := m.ignoredAlertsSummary(a.ignoredCount)
+		if ansi.StringWidth(body[0]+ignored) > width {
+			body[0] = fmt.Sprintf(" %dT %dA %dS %dI", c.total, c.active, c.silenced, c.inhibited)
+		}
+		body[0] += ignored
 		switch {
 		case a.input.Focused():
 			body[1] = a.input.View()
@@ -185,6 +193,8 @@ func (m *Model) alertsScreen(now time.Time) (string, *tea.Cursor) {
 		switch {
 		case len(a.rows) == 0:
 			body[2] = "  No active alerts"
+		case a.counts.total == 0:
+			body[2] = "  All alerts ignored · I to show"
 		case len(a.visible) == 0:
 			body[2] = "  No matching alerts"
 		default:
@@ -418,7 +428,7 @@ func (m *Model) alertDialog(now time.Time) (name string, rows []string, width, r
 		default:
 			lines = []string{"↑ / ↓: select an alert", "PgUp / PgDn: move one page", "Home / End: first / last alert",
 				"Enter: open details", "/: filter by terms or field:value (↑/↓: suggest, Enter: apply, Esc: cancel)",
-				"m: edit label matchers · x: clear label matchers",
+				"m: edit label matchers · x: clear label matchers · I: toggle ignored alerts",
 				"Ctrl+O: open filters or views · Ctrl+S: save active matchers",
 				"D: restore the connection's default view",
 				"s: cycle sort modes", "r: refresh now (auto-refresh every 30s)",

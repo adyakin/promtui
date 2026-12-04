@@ -67,20 +67,17 @@ func (a alertRow) state() string {
 
 type alertCounts struct{ total, active, silenced, inhibited int }
 
-func countAlerts(rows []alertRow) alertCounts {
-	c := alertCounts{total: len(rows)}
-	for _, a := range rows {
-		if a.group == alertActive {
-			c.active++
-		}
-		if len(a.Status.SilencedBy) > 0 {
-			c.silenced++
-		}
-		if a.IsInhibited() {
-			c.inhibited++
-		}
+func (c *alertCounts) add(a alertRow) {
+	c.total++
+	if a.group == alertActive {
+		c.active++
 	}
-	return c
+	if len(a.Status.SilencedBy) > 0 {
+		c.silenced++
+	}
+	if a.IsInhibited() {
+		c.inhibited++
+	}
 }
 
 var defaultAlertFields = [...]string{"state", "severity", "alertname", "instance", "duration"}

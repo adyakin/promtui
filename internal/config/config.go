@@ -69,13 +69,14 @@ type AutoRefresh struct {
 }
 
 type settings struct {
-	SilenceCreator string           `toml:"silence_creator" yaml:"silence_creator"`
-	General        generalSettings  `toml:"general" yaml:"general"`
-	Query          querySettings    `toml:"query" yaml:"query"`
-	Terminal       terminalSettings `toml:"terminal" yaml:"terminal"`
-	UI             uiSettings       `toml:"ui" yaml:"ui"`
-	AutoRefresh    AutoRefresh      `toml:"auto_refresh" yaml:"auto_refresh"`
-	AlertHistory   AlertHistory     `toml:"-" yaml:"-"`
+	SilenceCreator    string           `toml:"silence_creator" yaml:"silence_creator"`
+	General           generalSettings  `toml:"general" yaml:"general"`
+	Query             querySettings    `toml:"query" yaml:"query"`
+	Terminal          terminalSettings `toml:"terminal" yaml:"terminal"`
+	UI                uiSettings       `toml:"ui" yaml:"ui"`
+	AutoRefresh       AutoRefresh      `toml:"auto_refresh" yaml:"auto_refresh"`
+	AlertHistory      AlertHistory     `toml:"-" yaml:"-"`
+	IgnoredAlertNames []string         `toml:"-" yaml:"-"`
 }
 
 type Config struct {
@@ -149,13 +150,15 @@ func decode(path string, data []byte) (Config, error) {
 			InsecureSkipVerify bool            `toml:"insecure_skip_verify"`
 			Connections        []rawConnection `toml:"connections"`
 			Alerts             struct {
-				History AlertHistory `toml:"history"`
+				History          AlertHistory `toml:"history"`
+				IgnoreAlertNames []string     `toml:"ignore_alertnames"`
 			} `toml:"alerts"`
 		}{settings: s}
 		raw.Alerts.History = s.AlertHistory
 		_, err = toml.Decode(string(data), &raw)
 		s, global, connections = raw.settings, raw.InsecureSkipVerify, raw.Connections
 		s.AlertHistory = raw.Alerts.History
+		s.IgnoredAlertNames = raw.Alerts.IgnoreAlertNames
 	default:
 		err = fmt.Errorf("unsupported configuration extension (expected .yaml, .yml, or .toml)")
 	}
@@ -170,6 +173,11 @@ func decode(path string, data []byte) (Config, error) {
 }
 
 func resolveConfig(dir string, s settings, insecure bool, raw []rawConnection, views alertViewRegistry) (Config, error) {
+	for _, name := range s.IgnoredAlertNames {
+		if name == "" || name != strings.TrimSpace(name) {
+			return Config{}, fmt.Errorf("alerts.ignore_alertnames: expected nonempty names without surrounding whitespace")
+		}
+	}
 	location := time.Local
 	if name := strings.TrimSpace(s.General.Timezone); name != "" && !strings.EqualFold(name, "local") {
 		var err error

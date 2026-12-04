@@ -136,6 +136,9 @@ func (m *Model) historyEmptyEvents() string {
 		if h.dataset.Availability == alerthistory.InsufficientData {
 			return "Historical metrics unavailable or insufficient; cannot establish activity"
 		}
+		if h.ignoredCount > 0 {
+			return "No visible incidents · I to show ignored"
+		}
 		if h.dataset.Availability == alerthistory.NoActivity || len(h.dataset.Incidents) == 0 {
 			return "No alert activity in this range"
 		}
@@ -447,7 +450,7 @@ func (m *Model) historySummary() string {
 	if pendingOnly > 0 {
 		parts = append(parts, fmt.Sprintf("%d pending-only", pendingOnly))
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, " · ") + m.ignoredAlertsSummary(h.ignoredCount)
 }
 
 // alertHistoryStatus renders loading/availability/error + pending + resolution.

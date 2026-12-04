@@ -86,6 +86,10 @@ historical label set and keeps all visible events of each matching incident
 together. History and Incidents share a search independent of Current Alerts.
 Changing search does not query the backend again.
 
+Use the global [`alerts.ignore_alertnames`](configuration.md#ignore-alert-names)
+list to hide noisy alerts and their timeline lanes. Press `I` to show or hide
+ignored alerts without refreshing or clearing your search.
+
 ## Troubleshoot a historical incident
 
 Select an incident or an event belonging to it:

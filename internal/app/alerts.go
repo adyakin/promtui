@@ -43,6 +43,8 @@ type alertLabelsCopied struct{ err error }
 type alertsState struct {
 	rows, visible []alertRow
 	counts        alertCounts
+	ignore        *alertIgnoreFilter
+	ignoredCount  int
 	row           int
 	view          config.TableView
 	cachedTable   alertTable
@@ -112,7 +114,13 @@ func (a *alertsState) rebuild(id string, row int, now time.Time) {
 	// term can also supply context from a label or annotation.
 	searchExtra := a.view.Search == nil && len(a.search.terms) > 1
 	a.visible = a.visible[:0]
+	a.counts, a.ignoredCount = alertCounts{}, 0
 	for _, item := range a.rows {
+		if a.ignore.hides(item.Labels) {
+			a.ignoredCount++
+			continue
+		}
+		a.counts.add(item)
 		if (a.structured.match != nil && !a.structured.match(item.Labels)) ||
 			!a.search.matches(func(f fuzzyFilter) bool {
 				return a.matches(item, f, now) || searchExtra &&
@@ -288,7 +296,6 @@ func (m *Model) onAlertsCompleted(v alertsCompleted, now time.Time) tea.Cmd {
 		}
 		a.inhibition = alertInhibitionSnapshot{a.rows, v.inhibition, v.inhibitionErr}
 		a.refreshAlertNames()
-		a.counts = countAlerts(a.rows)
 		a.rebuild(id, row, now)
 	}
 	return m.scheduleAlertsTick(now)
@@ -443,6 +450,8 @@ func (m *Model) alertsKey(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	switch key {
+	case "I", "shift+i":
+		m.toggleIgnoredAlerts()
 	case "up":
 		a.moveTo(a.row - 1)
 	case "down":

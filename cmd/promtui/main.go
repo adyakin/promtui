@@ -66,6 +66,7 @@ func run(args []string, stdout io.Writer) error {
 	o.AlertViews = cfg.AlertViews
 	o.Location = cfg.Location
 	o.AlertHistory = cfg.AlertHistory
+	o.IgnoredAlertNames = cfg.IgnoredAlertNames
 	o.StartPane = pane
 	o.AutoRefresh = cfg.AutoRefresh
 	o.SavedQueriesPath = savedQueriesPath(dir, dataDir)

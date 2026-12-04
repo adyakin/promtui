@@ -274,6 +274,7 @@ func historyHelpLines() []string {
 	return []string{
 		"H: cycle Current → History → Incidents → Current",
 		"v: toggle History / Incidents (no re-query)",
+		"I: toggle alert names hidden by alerts.ignore_alertnames",
 		"t: historical time range; presets or custom times in the configured time zone; default 8h",
 		"space: toggle pending visibility (fetch pending lazily once; no repeated queries)",
 		"R: explicit historical refresh (relative range re-anchors to now; absolute retained)",

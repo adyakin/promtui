@@ -73,6 +73,8 @@ func (m *Model) alertHistoryKey(k tea.KeyPressMsg) tea.Cmd {
 	// mode switching
 	case "H", "shift+h":
 		return m.cycleAlertMode()
+	case "I", "shift+i":
+		m.toggleIgnoredAlerts()
 	case "v":
 		// toggle History/Incidents without re-querying
 		if h.mode == alertModeHistory {

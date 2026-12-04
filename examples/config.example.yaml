@@ -26,6 +26,10 @@ auto_refresh:
   routing: 0s
 
 alerts:
+  # Hide exact alert names in Current, History, and Incidents. Press I to show them.
+  # ignore_alertnames:
+  #   - PostgresqlHighRollbackRate
+  #   - DeveloperTestAlert
   history:
     default_range: 8h
     show_pending: false

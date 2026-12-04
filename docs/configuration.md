@@ -78,6 +78,23 @@ History reads `ALERTS` from the connection's Prometheus or VictoriaMetrics
 Set `alert_history.timeline_columns` or `alert_history.incident_columns`
 under a YAML connection to [customize its historical tables](alert-history.md#customize-the-columns).
 
+## Ignore alert names
+
+List exact, case-sensitive `alertname` values at the top level. This hides
+matching alerts from Current, History, and Incidents across all connections.
+
+```yaml
+alerts:
+  ignore_alertnames:
+    - PostgresqlHighRollbackRate
+    - DeveloperTestAlert
+```
+
+In TOML, set `ignore_alertnames = ["PostgresqlHighRollbackRate"]` under
+`[alerts]`. Press uppercase `I` to show ignored alerts for the session, and
+press it again to hide them. Search and saved filters still apply. The toggle
+uses the loaded data and does not change alert rules, routing, or delivery.
+
 ## Pane auto-refresh
 
 Alerts, Rules, Targets, Silences, and Routing load on first entry. Press `r`

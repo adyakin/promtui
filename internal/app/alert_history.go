@@ -74,7 +74,9 @@ type alertHistoryLoaded struct {
 // alertHistoryState holds historical-alert UI state, kept separate from the
 // Current alerts state so modes preserve independent search/selection/scroll.
 type alertHistoryState struct {
-	mode alertViewMode
+	ignore       *alertIgnoreFilter
+	ignoredCount int
+	mode         alertViewMode
 
 	rng historyRange
 
@@ -484,12 +486,19 @@ func (h *alertHistoryState) sortIncidentRows() {
 
 // filteredIncidents returns incidents matching the shared historical search.
 func (h *alertHistoryState) filteredIncidents() []alerthistory.Incident {
+	h.ignoredCount = 0
 	if h.dataset == nil {
 		return nil
 	}
 	h.search.update(strings.TrimSpace(h.historyFilter()))
 	out := make([]alerthistory.Incident, 0, len(h.dataset.Incidents))
 	for _, inc := range h.dataset.Incidents {
+		if h.ignore.hides(inc.Labels) {
+			if h.showPending || !inc.FiringAt.IsZero() {
+				h.ignoredCount++
+			}
+			continue
+		}
 		if incidentMatches(inc, h.search) {
 			out = append(out, inc)
 		}

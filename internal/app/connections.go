@@ -86,6 +86,7 @@ func (m *Model) connectionKey(key string) tea.Cmd {
 		// reset history for the new connection, preserving the request serial
 		histSerial := m.alertHistory.requestID
 		m.alertHistory = newAlertHistoryState(m.opt)
+		m.alerts.ignore, m.alertHistory.ignore = &m.ignoredAlerts, &m.ignoredAlerts
 		m.alertHistory.requestID = histSerial
 		m.alertHistory.connKey = historyConnKey(next)
 		m.alertHistory.input.SetWidth(max(1, m.width-13))
