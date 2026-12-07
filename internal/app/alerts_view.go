@@ -67,6 +67,9 @@ func (m *Model) alertsFooter() string {
 			hints = append(hints, m.connectionHint())
 		}
 	default:
+		if len(m.ignoredAlerts.names) > 0 {
+			hints = append(hints, m.ignoredAlertsHint())
+		}
 		hints = append(hints, "H History", "m Matchers", "Ctrl+O Open")
 		if len(m.opt.AlertViews) > 0 {
 			hints = append(hints, "D Default view")
@@ -103,7 +106,7 @@ func (m *Model) alertsFooter() string {
 	return m.formatFooter(hints, back, "   ")
 }
 
-func (a *alertsState) status() string {
+func (a *alertsState) status(loc *time.Location) string {
 	if a.err != nil {
 		text := "Refresh failed"
 		switch {
@@ -128,7 +131,7 @@ func (a *alertsState) status() string {
 		return "Refresh failed · showing cached alerts"
 	}
 	if !a.lastOK.IsZero() {
-		return "Updated " + a.lastOK.UTC().Format("15:04:05") + " UTC"
+		return "Updated " + a.lastOK.In(loc).Format("15:04:05 MST")
 	}
 	return "Alertmanager not set"
 }
@@ -136,7 +139,7 @@ func (a *alertsState) status() string {
 func (m *Model) alertPage() int { return max(1, m.height-8) }
 
 func (m *Model) alertErrorRows() []string {
-	return paneErrorRows(m.width-4, m.alerts.status(), m.alerts.err.Error())
+	return paneErrorRows(m.width-4, m.alerts.status(m.opt.Location), m.alerts.err.Error())
 }
 
 func (m *Model) alertsScreen(now time.Time) (string, *tea.Cursor) {
@@ -170,6 +173,11 @@ func (m *Model) alertsScreen(now time.Time) (string, *tea.Cursor) {
 		if ansi.StringWidth(body[0]) > width {
 			body[0] = fmt.Sprintf(" %dT %dA %dS %dI", c.total, c.active, c.silenced, c.inhibited)
 		}
+		ignored := m.ignoredAlertsSummary(a.ignoredCount)
+		if ansi.StringWidth(body[0]+ignored) > width {
+			body[0] = fmt.Sprintf(" %dT %dA %dS %dI", c.total, c.active, c.silenced, c.inhibited)
+		}
+		body[0] += ignored
 		switch {
 		case a.input.Focused():
 			body[1] = a.input.View()
@@ -185,6 +193,8 @@ func (m *Model) alertsScreen(now time.Time) (string, *tea.Cursor) {
 		switch {
 		case len(a.rows) == 0:
 			body[2] = "  No active alerts"
+		case a.counts.total == 0:
+			body[2] = "  All alerts ignored · I to show"
 		case len(a.visible) == 0:
 			body[2] = "  No matching alerts"
 		default:
@@ -202,7 +212,7 @@ func (m *Model) alertsScreen(now time.Time) (string, *tea.Cursor) {
 			}
 		}
 	}
-	status := a.status()
+	status := a.status(m.opt.Location)
 	if a.structured.params != "" {
 		status += " · Matcher parameters: " + ui.Plain(a.structured.params)
 	}
@@ -295,25 +305,25 @@ func alertValue(s string) string {
 	return s
 }
 
-func alertTime(t time.Time) string {
+func alertTime(t time.Time, loc *time.Location) string {
 	if t.IsZero() {
 		return "—"
 	}
-	return t.UTC().Format("2006-01-02 15:04:05 UTC")
+	return t.In(loc).Format("2006-01-02 15:04:05 MST")
 }
 
-func alertDetailOverview(a alertRow) []string {
+func alertDetailOverview(a alertRow, loc *time.Location) []string {
 	return []string{
 		"Overview",
 		"Alert: " + alertValue(a.Labels["alertname"]),
 		"Severity: " + alertValue(a.Labels["severity"]),
 		"State: " + a.state(),
-		"Active since: " + alertTime(a.StartsAt),
+		"Active since: " + alertTime(a.StartsAt, loc),
 	}
 }
 
-func alertDetailBody(a alertRow, inhibition []string) []string {
-	lines := []string{detailField("Last update", ": ", alertTime(a.UpdatedAt), true)}
+func alertDetailBody(a alertRow, inhibition []string, loc *time.Location) []string {
+	lines := []string{detailField("Last update", ": ", alertTime(a.UpdatedAt, loc), true)}
 	if value := a.Annotations["value"]; value != "" {
 		lines = append(lines, detailField("Evaluation value (annotation)", ": ", value, false))
 	}
@@ -366,15 +376,15 @@ type alertDetailWrap struct {
 	rows                    []string
 }
 
-func (a *alertsState) wrappedAlertDetails(now time.Time, width int) []string {
+func (a *alertsState) wrappedAlertDetails(now time.Time, width int, loc *time.Location) []string {
 	c := &a.detailWrap
 	duration := "Duration: " + alertDuration(a.detail.StartsAt, now)
 	if c.rows == nil || c.width != width {
-		rows := wrapDetails(alertDetailOverview(a.detail), width-4, false, "Overview")
+		rows := wrapDetails(alertDetailOverview(a.detail, loc), width-4, false, "Overview")
 		at := len(rows)
 		wrapped := wrapDetails([]string{duration}, width-4, false)
 		rows = append(rows, wrapped...)
-		for _, line := range alertDetailBody(a.detail, a.detailRelations.lines) {
+		for _, line := range alertDetailBody(a.detail, a.detailRelations.lines, loc) {
 			rows = append(rows, wrappedStyled(line, width-4, false)...)
 		}
 		*c = alertDetailWrap{
@@ -418,7 +428,7 @@ func (m *Model) alertDialog(now time.Time) (name string, rows []string, width, r
 		default:
 			lines = []string{"↑ / ↓: select an alert", "PgUp / PgDn: move one page", "Home / End: first / last alert",
 				"Enter: open details", "/: filter by terms or field:value (↑/↓: suggest, Enter: apply, Esc: cancel)",
-				"m: edit label matchers · x: clear label matchers",
+				"m: edit label matchers · x: clear label matchers · I: toggle ignored alerts",
 				"Ctrl+O: open filters or views · Ctrl+S: save active matchers",
 				"D: restore the connection's default view",
 				"s: cycle sort modes", "r: refresh now (auto-refresh every 30s)",
@@ -428,7 +438,7 @@ func (m *Model) alertDialog(now time.Time) (name string, rows []string, width, r
 			}
 		}
 	case a.dialog == alertDetails:
-		rows = a.wrappedAlertDetails(now, width)
+		rows = a.wrappedAlertDetails(now, width, m.opt.Location)
 		if a.detailStatus != "" {
 			rows = appendAlertDialogRows(append([]string(nil), rows...), []string{"", a.detailStatus}, width)
 		}
@@ -436,14 +446,14 @@ func (m *Model) alertDialog(now time.Time) (name string, rows []string, width, r
 	case a.dialog == alertRelated:
 		return "Related alerts", nil, width, m.alertRelatedRoom()
 	case a.dialog == alertStatusDialog:
-		name, lines = "Alerts status", []string{a.status()}
+		name, lines = "Alerts status", []string{a.status(m.opt.Location)}
 		if a.err != nil {
 			lines = append(lines, a.err.Error())
 		} else if a.refreshErr != nil {
 			lines = append(lines, a.refreshErr.Error())
 		}
 		if !a.lastOK.IsZero() {
-			lines = append(lines, "Last successful refresh: "+alertTime(a.lastOK))
+			lines = append(lines, "Last successful refresh: "+alertTime(a.lastOK, m.opt.Location))
 		}
 	}
 	rows = appendAlertDialogRows(nil, lines, width)

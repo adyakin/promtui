@@ -108,7 +108,7 @@ func (m *Model) rulesScreen() (string, *tea.Cursor) {
 	} else {
 		list[1] = "  No matching rules"
 	}
-	content := rulesDetails(s.selection(), layout.detailWidth)
+	content := rulesDetails(s.selection(), layout.detailWidth, m.opt.Location)
 	detailMeta := renderPaneError(details, content, s.detailTop)
 	box := layout.detailBox()
 	m.mouseRegion(box, func(key string) tea.Cmd {
@@ -256,7 +256,7 @@ func (n *ruleNode) errorText() string {
 	return ""
 }
 
-func rulesDetails(n *ruleNode, width int) []string {
+func rulesDetails(n *ruleNode, width int, loc *time.Location) []string {
 	if n == nil {
 		return nil
 	}
@@ -284,7 +284,7 @@ func rulesDetails(n *ruleNode, width int) []string {
 	}
 	at := func(key string, value time.Time) {
 		if !value.IsZero() {
-			add(key, value.UTC().Format(time.RFC3339Nano))
+			add(key, value.In(loc).Format(time.RFC3339Nano))
 		}
 	}
 	evaluation := func(e api.RuleEvaluation) {

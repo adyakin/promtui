@@ -185,7 +185,7 @@ func TestTargetsUI(t *testing.T) {
 	if len(a.visible) != 1 || a.visible[0].health != targetDropped || a.visible[0].instance != "dropped" {
 		t.Fatal("dropped view was not isolated")
 	}
-	if text := strings.Join(targetDetailLines(*a.visible[0]), "\n"); strings.Contains(text, "Last scrape") || !strings.Contains(text, "__address__") {
+	if text := strings.Join(targetDetailLines(*a.visible[0], time.UTC), "\n"); strings.Contains(text, "Last scrape") || !strings.Contains(text, "__address__") {
 		t.Fatal(text)
 	}
 	press(m, 'd', 'h', 'h', 'h') // UP → UNKNOWN → DROPPED → Active

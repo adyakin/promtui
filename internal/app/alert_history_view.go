@@ -49,18 +49,6 @@ func incidentStateLabel(inc alerthistory.Incident, showPending bool) string {
 	return incidentState(inc, showPending)
 }
 
-// historyTime formats a timestamp in UTC (app timezone convention). Zero→—.
-func historyTime(t time.Time, dated bool) string {
-	if t.IsZero() {
-		return "—"
-	}
-	format := "15:04"
-	if dated {
-		format = "2006-01-02 15:04"
-	}
-	return t.UTC().Format(format)
-}
-
 // historyRangeSpan renders concrete selected range with dates when crossing midnight.
 func (m *Model) historyRangeSpan() string {
 	h := &m.alertHistory
@@ -68,11 +56,15 @@ func (m *Model) historyRangeSpan() string {
 	if start.IsZero() {
 		return h.rangeLabel()
 	}
-	day := "2006-01-02 15:04"
-	if start.UTC().Format("2006-01-02") == end.UTC().Format("2006-01-02") {
-		return start.UTC().Format(day) + " — " + end.UTC().Format("15:04") + " UTC"
+	start, end = start.In(m.opt.Location), end.In(m.opt.Location)
+	startFormat, endFormat := "2006-01-02 15:04", "15:04 MST"
+	if h.dated(m.opt.Location) {
+		endFormat = "2006-01-02 " + endFormat
 	}
-	return start.UTC().Format(day) + " — " + end.UTC().Format(day) + " UTC"
+	if start.Format("-0700") != end.Format("-0700") {
+		startFormat += " MST"
+	}
+	return start.Format(startFormat) + " — " + end.Format(endFormat)
 }
 
 // alertHistoryScreen renders History/Incidents modes (no layout reflow; overlays float).
@@ -144,6 +136,9 @@ func (m *Model) historyEmptyEvents() string {
 		if h.dataset.Availability == alerthistory.InsufficientData {
 			return "Historical metrics unavailable or insufficient; cannot establish activity"
 		}
+		if h.ignoredCount > 0 {
+			return "No visible incidents · I to show ignored"
+		}
 		if h.dataset.Availability == alerthistory.NoActivity || len(h.dataset.Incidents) == 0 {
 			return "No alert activity in this range"
 		}
@@ -153,7 +148,7 @@ func (m *Model) historyEmptyEvents() string {
 
 func (m *Model) renderHistoryBody(body []string, width int, now time.Time) {
 	h := &m.alertHistory
-	dated := h.dated()
+	dated := h.dated(m.opt.Location)
 	room := len(body) - 3 // summary + header rows reserved
 	if room < 1 {
 		room = 1
@@ -188,7 +183,7 @@ func (m *Model) renderTimelineBody(body []string, width int, dated bool, room in
 	// reserve one header row
 	tableRoom := max(1, room-1)
 	headerRow := 3
-	layout := historyTimelineColumns(width, dated, m.opt.Connection.AlertHistory.Timeline)
+	layout := historyTimelineColumns(width, dated, m.opt.Connection.AlertHistory.Timeline, m.opt.Location)
 	body[headerRow-1] = layout.header()
 
 	if len(events) == 0 {
@@ -249,7 +244,7 @@ func (m *Model) renderIncidentsBody(body []string, width int, dated bool, room i
 	for i := first; i < last; i++ {
 		inc := rows[i]
 		selected := i == h.incidentRow
-		body[headerRow+i-first] = incidentRow(inc, layout, width, dated, h.rangeEnd(), h.incidentTotalOccurrences(inc.Fingerprint), selected, h.showPending)
+		body[headerRow+i-first] = incidentRow(inc, layout, width, dated, h.rangeEnd(), h.incidentTotalOccurrences(inc.Fingerprint), selected, h.showPending, m.opt.Location)
 		m.mouseItem(image.Rect(1, headerRow+i-first+2, m.width-1, headerRow+i-first+3),
 			mouseID{"incidents", inc.ID},
 			func() tea.Cmd { return m.selectIncidentRow(i, false) },
@@ -339,15 +334,19 @@ func incidentColumns(width int, dated bool, configured []config.Column) []alertT
 	return cols
 }
 
-func incidentRow(inc alerthistory.Incident, cols []alertTableColumn, width int, dated bool, rangeEnd time.Time, occurrences int, selected, showPending bool) string {
+func incidentRow(inc alerthistory.Incident, cols []alertTableColumn, width int, dated bool, rangeEnd time.Time, occurrences int, selected, showPending bool, loc *time.Location) string {
 	formatTime := func(t time.Time, cellWidth int) string {
 		if t.IsZero() {
 			return "—"
 		}
-		if dated && cellWidth < len(historyDatedTimeFormat) {
-			return t.UTC().Format(historyCompactTime)
+		format := historyTimeFormat
+		if dated {
+			format = historyDatedTimeFormat
+			if cellWidth < len(format) {
+				format = historyCompactTime
+			}
 		}
-		return historyTime(t, dated)
+		return t.In(loc).Format(format)
 	}
 	state := incidentState(inc, showPending)
 	dur, ok := incidentDuration(inc, rangeEnd)
@@ -451,7 +450,7 @@ func (m *Model) historySummary() string {
 	if pendingOnly > 0 {
 		parts = append(parts, fmt.Sprintf("%d pending-only", pendingOnly))
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, " · ") + m.ignoredAlertsSummary(h.ignoredCount)
 }
 
 // alertHistoryStatus renders loading/availability/error + pending + resolution.

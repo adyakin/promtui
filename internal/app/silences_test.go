@@ -125,7 +125,7 @@ func TestSilenceDraftValidation(t *testing.T) {
 	if err != nil || at.UTC().Hour() != 7 || at.UTC().Minute() != 30 {
 		t.Fatalf("wrong timezone conversion: %v, %v", at, err)
 	}
-	d := newSilenceDraft("", nil, map[string]string{"state": "user-label", "spaced": " a\tvalue  ", "alertname": "Down"}, true, now)
+	d := newSilenceDraft("", nil, map[string]string{"state": "user-label", "spaced": " a\tvalue  ", "alertname": "Down"}, true, now, time.Local)
 	if _, _, err := d.spec(now); err == nil || !strings.Contains(err.Error(), "creator") {
 		t.Fatal("missing creator not rejected")
 	}
@@ -161,13 +161,13 @@ func TestSilenceDraftValidation(t *testing.T) {
 	}
 	active := testSilence("active", "active", now.Add(-time.Minute), now.Add(time.Hour))
 	active.Comment = "old\ncomment"
-	edit := newSilenceDraft("default", &active, nil, false, now)
+	edit := newSilenceDraft("default", &active, nil, false, now, time.Local)
 	if spec, _, err := edit.spec(now); err != nil || spec.ID != active.ID || !spec.StartsAt.Equal(active.StartsAt) ||
 		!spec.EndsAt.Equal(active.EndsAt) || spec.Comment != active.Comment || spec.CreatedBy != active.CreatedBy {
 		t.Fatalf("editing changed untouched fields: %+v %v", spec, err)
 	}
 	active.Status.State = "expired"
-	copy := newSilenceDraft("default", &active, nil, false, now)
+	copy := newSilenceDraft("default", &active, nil, false, now, time.Local)
 	if spec, _, err := copy.spec(now); err != nil || spec.ID != "" || spec.Comment != active.Comment ||
 		!spec.StartsAt.Equal(now) || !slices.Equal(spec.Matchers, active.Matchers) {
 		t.Fatalf("unexpected expired copy: %+v %v", spec, err)

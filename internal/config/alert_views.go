@@ -14,7 +14,7 @@ type alertViewRegistry struct {
 	origins map[string]string
 }
 
-func (r *alertViewRegistry) loadMain(path string, node yaml.Node, history *AlertHistory) error {
+func (r *alertViewRegistry) loadMain(path string, node yaml.Node, s *settings) error {
 	if node.Kind == 0 {
 		return nil
 	}
@@ -35,8 +35,20 @@ func (r *alertViewRegistry) loadMain(path string, node yaml.Node, history *Alert
 				return err
 			}
 		case "history":
-			if err := history.decodeYAML(n.Content[i+1]); err != nil {
+			if err := s.AlertHistory.decodeYAML(n.Content[i+1]); err != nil {
 				return fmt.Errorf("alerts.history: %w", err)
+			}
+		case "ignore_alertnames":
+			list := unalias(n.Content[i+1])
+			if list.Kind != yaml.SequenceNode {
+				return fmt.Errorf("alerts.ignore_alertnames: expected a list of alert names")
+			}
+			for i, item := range list.Content {
+				name, err := yamlViewString(unalias(item), "alert name")
+				if err != nil {
+					return fmt.Errorf("alerts.ignore_alertnames[%d]: %w", i, err)
+				}
+				s.IgnoredAlertNames = append(s.IgnoredAlertNames, name)
 			}
 		default:
 			return fmt.Errorf("alerts: unknown property %q", key)

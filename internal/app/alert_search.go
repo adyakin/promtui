@@ -28,12 +28,15 @@ func (s *alertSearchSuggestions) selectedName() string {
 	return s.matches[s.selected-1]
 }
 
-// refreshAlertNames indexes all loaded rows, regardless of active filters.
+// refreshAlertNames indexes non-ignored rows regardless of active searches.
 func (a *alertsState) refreshAlertNames() {
 	s := &a.suggestions
 	selected := s.selectedName()
 	names := make(map[string]struct{})
 	for _, row := range a.rows {
+		if a.ignore.hides(row.Labels) {
+			continue
+		}
 		if name := row.Labels["alertname"]; name != "" {
 			names[name] = struct{}{}
 		}
@@ -89,6 +92,9 @@ func (a *alertsState) refreshSearchSuggestions() {
 		}
 	}
 	for _, row := range a.rows {
+		if a.ignore.hides(row.Labels) {
+			continue
+		}
 		if token.field != "" {
 			add(row.searchField(token.field, now))
 		} else {

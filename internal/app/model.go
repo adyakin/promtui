@@ -24,6 +24,7 @@ import (
 )
 
 type Options struct {
+	Location      *time.Location
 	Graphics      bool
 	ProbeGraphics bool
 	ProgramStatus bool
@@ -31,6 +32,7 @@ type Options struct {
 	StartPane     string // tab name; empty starts in PromQL
 	// AlertHistory holds optional alert-history defaults (alerts.history).
 	AlertHistory          config.AlertHistory
+	IgnoredAlertNames     []string
 	Connection            config.Connection
 	Connections           []config.Connection
 	AlertViews            map[string]config.TableView
@@ -53,6 +55,7 @@ type completed struct {
 type saved struct{ err error }
 type copied struct{ err error }
 type Model struct {
+	ignoredAlerts alertIgnoreFilter
 	shellState
 	promQLState
 	alerts            alertsState
@@ -98,6 +101,9 @@ type promQLState struct {
 }
 
 func New(o Options, entries []history.Entry) *Model {
+	if o.Location == nil {
+		o.Location = time.Local
+	}
 	e := textarea.New()
 	e.Placeholder = "Enter a PromQL expression, e.g. up"
 	e.Prompt = "│ "
@@ -107,6 +113,11 @@ func New(o Options, entries []history.Entry) *Model {
 		opt: o, entries: entries, cursor: -1, editor: editor.Buffer{Model: e}, resultFilter: newResultFilter(), status: "Ready", summary: "No query executed",
 	}}
 	m.alertHistory = newAlertHistoryState(o)
+	m.ignoredAlerts.names = make(map[string]struct{}, len(o.IgnoredAlertNames))
+	for _, name := range o.IgnoredAlertNames {
+		m.ignoredAlerts.names[name] = struct{}{}
+	}
+	m.alerts.ignore, m.alertHistory.ignore = &m.ignoredAlerts, &m.ignoredAlerts
 	m.alertHistory.input.SetWidth(max(1, 80-13))
 	m.alertHistory.connKey = historyConnKey(o.Connection)
 	m.restoreAlertView()

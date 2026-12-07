@@ -179,7 +179,7 @@ func (m *Model) syncGraph(msg tea.Msg) tea.Cmd {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	g.renderCancel = cancel
-	p := graph.Plot{Start: g.result.Start, End: g.result.End, Step: g.result.Step}
+	p := graph.Plot{Start: g.result.Start.In(m.opt.Location), End: g.result.End.In(m.opt.Location), Step: g.result.Step}
 	for row := range m.graphSeriesCount() {
 		i := m.graphIndex(row)
 		if g.visible[i] {

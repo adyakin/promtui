@@ -69,6 +69,7 @@ overlay with `Esc` before switching if the shortcut isn't available.
 | Mode | Keys | Action |
 | --- | --- | --- |
 | Current, History, Incidents | `H` | Cycle between the three Alerts views. |
+| Current, History, Incidents | `I` | Show or hide alert names from `alerts.ignore_alertnames`; other filters still apply. |
 | List | `↑` / `↓` / `PgUp` / `PgDn` / `Home` / `End` | Navigate alerts, or scroll a pane error. |
 | List | `/`; `s`; `r`; `Enter`; `?` | Search; cycle sorting; refresh; open Alert Details; open Help. |
 | List | `m`; `x`; `Ctrl+S`; `Ctrl+O`; `D` | Edit label matchers; clear matchers only; save matchers as a filter; browse filters and views; restore the connection's default view. |

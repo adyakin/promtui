@@ -2,6 +2,7 @@ insecure_skip_verify: false
 # silence_creator: on-call
 
 general:
+  timezone: local # Or UTC or an IANA zone, e.g. Europe/Moscow.
   default_connection: local
   history_limit: 1000
 
@@ -25,6 +26,10 @@ auto_refresh:
   routing: 0s
 
 alerts:
+  # Hide exact alert names in Current, History, and Incidents. Press I to show them.
+  # ignore_alertnames:
+  #   - PostgresqlHighRollbackRate
+  #   - DeveloperTestAlert
   history:
     default_range: 8h
     show_pending: false
@@ -68,6 +73,18 @@ connections:
     #   default_view: compact
     #   columns: [state, {field: labels.servicename, title: Service}, alertname, duration]
     #   search: [labels.servicename, labels.alertname, labels.instance]
+    # alert_history: # Show Service instead of Instance in historical views.
+    #   timeline_columns:
+    #     - {source: alertname, weight: 2}
+    #     - {source: labels.servicename, title: Service}
+    #   incident_columns:
+    #     - {source: start}
+    #     - {source: state}
+    #     - {source: alertname, weight: 2}
+    #     - {source: labels.servicename, title: Service}
+    #     - {source: severity}
+    #     - {source: duration}
+    #     - {source: end}
     # targets_view:
     #   columns: [health, {field: labels.servicename, title: Service}, instance, last_scrape]
     #   search: [labels.servicename, labels.instance]

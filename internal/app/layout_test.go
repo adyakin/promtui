@@ -176,7 +176,7 @@ func TestLabelsInspectorScrollsAndKeepsUnabridgedLabels(t *testing.T) {
 }
 
 func TestGraphLegendAndFooterFitSmallScreen(t *testing.T) {
-	m := New(Options{Graphics: true, Window: 6 * time.Hour, Ranged: true}, nil)
+	m := New(Options{Graphics: true, Window: 6 * time.Hour, Ranged: true, Location: time.UTC}, nil)
 	press(m, 'i')
 	m.resize(24, 10)
 	m.editor.SetValue("up\nup")

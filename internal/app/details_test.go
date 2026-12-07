@@ -48,7 +48,7 @@ func TestDetailMultilineWrapping(t *testing.T) {
 	a := testAlert("x", "name", "warning", "active", time.Now())
 	a.Annotations = map[string]string{"description": "first\n\n" + strings.Repeat("annotation-界", 20)}
 	m.alerts.openAlertDetails(newAlertRow("local", a))
-	wrapped := m.alerts.wrappedAlertDetails(time.Now(), 27)
+	wrapped := m.alerts.wrappedAlertDetails(time.Now(), 27, time.UTC)
 	plain := ansi.Strip(strings.Join(wrapped, "\n"))
 	if !strings.Contains(plain, "description: first\n\n") || strings.Count(plain, "界") != 20 {
 		t.Fatalf("lost annotation contents: %q", plain)

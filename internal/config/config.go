@@ -40,8 +40,9 @@ func (c Connection) RuleSources() []RuleSource {
 }
 
 type generalSettings struct {
-	Default string `toml:"default_connection" yaml:"default_connection"`
-	History int    `toml:"history_limit" yaml:"history_limit"`
+	Timezone string `toml:"timezone" yaml:"timezone"`
+	Default  string `toml:"default_connection" yaml:"default_connection"`
+	History  int    `toml:"history_limit" yaml:"history_limit"`
 }
 
 type querySettings struct {
@@ -68,17 +69,19 @@ type AutoRefresh struct {
 }
 
 type settings struct {
-	SilenceCreator string           `toml:"silence_creator" yaml:"silence_creator"`
-	General        generalSettings  `toml:"general" yaml:"general"`
-	Query          querySettings    `toml:"query" yaml:"query"`
-	Terminal       terminalSettings `toml:"terminal" yaml:"terminal"`
-	UI             uiSettings       `toml:"ui" yaml:"ui"`
-	AutoRefresh    AutoRefresh      `toml:"auto_refresh" yaml:"auto_refresh"`
-	AlertHistory   AlertHistory     `toml:"-" yaml:"-"`
+	SilenceCreator    string           `toml:"silence_creator" yaml:"silence_creator"`
+	General           generalSettings  `toml:"general" yaml:"general"`
+	Query             querySettings    `toml:"query" yaml:"query"`
+	Terminal          terminalSettings `toml:"terminal" yaml:"terminal"`
+	UI                uiSettings       `toml:"ui" yaml:"ui"`
+	AutoRefresh       AutoRefresh      `toml:"auto_refresh" yaml:"auto_refresh"`
+	AlertHistory      AlertHistory     `toml:"-" yaml:"-"`
+	IgnoredAlertNames []string         `toml:"-" yaml:"-"`
 }
 
 type Config struct {
 	settings
+	Location    *time.Location
 	Connections []Connection
 	AlertViews  map[string]TableView
 }
@@ -147,13 +150,15 @@ func decode(path string, data []byte) (Config, error) {
 			InsecureSkipVerify bool            `toml:"insecure_skip_verify"`
 			Connections        []rawConnection `toml:"connections"`
 			Alerts             struct {
-				History AlertHistory `toml:"history"`
+				History          AlertHistory `toml:"history"`
+				IgnoreAlertNames []string     `toml:"ignore_alertnames"`
 			} `toml:"alerts"`
 		}{settings: s}
 		raw.Alerts.History = s.AlertHistory
 		_, err = toml.Decode(string(data), &raw)
 		s, global, connections = raw.settings, raw.InsecureSkipVerify, raw.Connections
 		s.AlertHistory = raw.Alerts.History
+		s.IgnoredAlertNames = raw.Alerts.IgnoreAlertNames
 	default:
 		err = fmt.Errorf("unsupported configuration extension (expected .yaml, .yml, or .toml)")
 	}
@@ -168,13 +173,26 @@ func decode(path string, data []byte) (Config, error) {
 }
 
 func resolveConfig(dir string, s settings, insecure bool, raw []rawConnection, views alertViewRegistry) (Config, error) {
+	for _, name := range s.IgnoredAlertNames {
+		if name == "" || name != strings.TrimSpace(name) {
+			return Config{}, fmt.Errorf("alerts.ignore_alertnames: expected nonempty names without surrounding whitespace")
+		}
+	}
+	location := time.Local
+	if name := strings.TrimSpace(s.General.Timezone); name != "" && !strings.EqualFold(name, "local") {
+		var err error
+		location, err = time.LoadLocation(name)
+		if err != nil {
+			return Config{}, fmt.Errorf("general.timezone %q: %w", name, err)
+		}
+	}
 	if err := views.loadDir(filepath.Join(dir, "alert_views.d")); err != nil {
 		return Config{}, err
 	}
 	if len(raw) == 0 {
 		raw = []rawConnection{{Name: "local", URL: "http://localhost:9090"}}
 	}
-	c := Config{settings: s, AlertViews: views.views}
+	c := Config{settings: s, AlertViews: views.views, Location: location}
 	if c.General.Default == "" {
 		c.General.Default = raw[0].Name
 	}

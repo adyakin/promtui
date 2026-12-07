@@ -6,6 +6,7 @@ insecure_skip_verify = false
 # in alert_views.d/*.yaml beside this file also work with TOML.
 
 [general]
+timezone = "local" # Or "UTC" or an IANA zone, e.g. "Europe/Moscow".
 default_connection = "local"
 history_limit = 1000
 
@@ -19,6 +20,10 @@ program_status = true
 
 [ui]
 mouse = false # Set to true for clicking and wheel scrolling.
+
+[alerts]
+# Hide exact alert names in Current, History, and Incidents. Press I to show them.
+# ignore_alertnames = ["PostgresqlHighRollbackRate", "DeveloperTestAlert"]
 
 [alerts.history]
 default_range = "8h"

@@ -72,7 +72,7 @@ func inspectionValue(samples []model.SamplePair, at time.Time, step time.Duratio
 
 func (m *Model) renderInspection(rows []string) {
 	g := &m.chart
-	at := g.hover.UTC().Format(time.RFC3339Nano)
+	at := g.hover.In(m.opt.Location).Format(time.RFC3339Nano)
 	rows[0] = at
 	visible, first := 0, -1
 	total := m.graphSeriesCount()
@@ -93,7 +93,7 @@ func (m *Model) renderInspection(rows []string) {
 	if len(rows) == 1 && first >= 0 {
 		// Share one text row in a tight terminal, keeping the timestamp and
 		// the first visible value as well as a count of omitted series.
-		at := g.hover.UTC().Format("15:04:05Z")
+		at := g.hover.In(m.opt.Location).Format("15:04:05Z07:00")
 		suffix := ""
 		if more := visible - 1; more > 0 {
 			suffix = fmt.Sprintf(" +%d", more)

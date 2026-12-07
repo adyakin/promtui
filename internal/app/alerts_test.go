@@ -48,7 +48,8 @@ func TestAlertRows(t *testing.T) {
 	for _, row := range rows {
 		a.rows = append(a.rows, newAlertRow("source", row))
 	}
-	if c := countAlerts(a.rows); c != (alertCounts{8, 3, 2, 2}) {
+	a.rebuild("", 0, now)
+	if c := a.counts; c != (alertCounts{8, 3, 2, 2}) {
 		t.Fatal(c)
 	}
 	if a.rows[3].state() != "Silenced + Inhibited" || a.rows[5].state() != "Unprocessed" || a.rows[7].state() != "Unknown" {

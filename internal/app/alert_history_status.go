@@ -24,7 +24,7 @@ func (m *Model) alertHistoryBase() string {
 		parts = append(parts, "Range: "+h.rangeLabel())
 	}
 	if !h.loadedAt.IsZero() {
-		parts = append(parts, "updated "+h.loadedAt.UTC().Format("15:04:05 UTC"))
+		parts = append(parts, "updated "+h.loadedAt.In(m.opt.Location).Format("15:04:05 MST"))
 	}
 	if h.mode == alertModeHistory {
 		parts = append(parts, "H to switch")
@@ -128,6 +128,9 @@ func (m *Model) alertHistoryFooter() string {
 		return m.formatFooter(hints, back, "   ")
 	}
 	hints := []string{"H Mode", "v View", "t Range", "space Pending", "R Refresh", "/ Filter", "Enter Details", "p Graph", "P Original", "r Rule"}
+	if len(m.ignoredAlerts.names) > 0 {
+		hints = append([]string{m.ignoredAlertsHint()}, hints...)
+	}
 	if h.mode == alertModeIncidents {
 		hints = append(hints, "s Sort")
 	} else {
